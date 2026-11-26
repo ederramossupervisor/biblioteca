@@ -174,13 +174,21 @@ const Leitura = (() => {
     return Math.min(100, Math.max(0, p));
   }
 
+  // O Kindle não tem 0%: o primeiro número que aparece já é 1%. Então um início
+  // de 1% (ou menos) vale como "começo do livro" = página 0, senão as páginas
+  // do começo nunca entrariam na conta do progresso.
+  function inicioPercentualEfetivo(pct) {
+    const n = Number(pct) || 0;
+    return n <= 1 ? 0 : n;
+  }
+
   // Valores dos campos já em páginas (converte o % quando o livro é Kindle/Audiobook).
   function paginasEquivalentesDoForm() {
     const pi = parseInt(pagInicial.value, 10);
     const pf = parseInt(pagFinal.value, 10);
     if (modoAtual !== 'percentual') return { pi, pf };
     const total = totalPaginasDoLivro(obterLivroSelecionado());
-    return { pi: percentualParaPagina(pi, total), pf: percentualParaPagina(pf, total) };
+    return { pi: percentualParaPagina(inicioPercentualEfetivo(pi), total), pf: percentualParaPagina(pf, total) };
   }
 
   // Ajusta rótulos e limites dos campos conforme o formato do livro escolhido.
@@ -986,8 +994,9 @@ const Leitura = (() => {
     if (pf > pi) {
       if (modoAtual === 'percentual') {
         const total = totalPaginasDoLivro(obterLivroSelecionado());
-        const pontos = pf - pi;
-        const equivalentes = Math.max(0, percentualParaPagina(pf, total) - percentualParaPagina(pi, total));
+        const piEfetivo = inicioPercentualEfetivo(pi);
+        const pontos = pf - piEfetivo;
+        const equivalentes = Math.max(0, percentualParaPagina(pf, total) - percentualParaPagina(piEfetivo, total));
         pagLidasSpan.textContent = total > 0 ? `${pontos}% (≈ ${equivalentes} págs)` : `${pontos}%`;
       } else {
         let lidas = pf - pi;
