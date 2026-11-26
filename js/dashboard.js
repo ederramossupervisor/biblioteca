@@ -401,6 +401,7 @@ const Dashboard = (() => {
     const progressoEl = document.getElementById('livro-atual-progresso');
     const capaEl = document.getElementById('livro-atual-capa');
     const previsaoEl = document.getElementById('livro-atual-previsao');
+    const ritmoEl = document.getElementById('livro-atual-ritmo');
     const tempoRestEl = document.getElementById('livro-atual-tempo-restante');
 
     if (livro) {
@@ -443,8 +444,22 @@ const Dashboard = (() => {
           }
           previsaoEl.innerHTML = textoPrevisao;
           previsaoEl.classList.remove('d-none');
+
+          // Ritmo necessário (páginas/dia) para cumprir a previsão
+          if (ritmoEl) {
+            const pagRestantes = Math.max(0, (livro.totalPag || 0) - (livro.pagLidas || 0));
+            const dias = Math.max(1, diffDias);
+            const porDia = Math.ceil(pagRestantes / dias);
+            if (pagRestantes > 0) {
+              ritmoEl.textContent = `lendo ${porDia} ${porDia === 1 ? 'página' : 'páginas'} por dia`;
+              ritmoEl.classList.remove('d-none');
+            } else {
+              ritmoEl.classList.add('d-none');
+            }
+          }
         } else {
           previsaoEl.classList.add('d-none');
+          if (ritmoEl) ritmoEl.classList.add('d-none');
         }
       }
 
@@ -471,6 +486,7 @@ const Dashboard = (() => {
       if (progressoEl) progressoEl.textContent = '';
       if (capaEl) capaEl.innerHTML = '';
       if (previsaoEl) previsaoEl.classList.add('d-none');
+      if (ritmoEl) ritmoEl.classList.add('d-none');
       if (tempoRestEl) tempoRestEl.classList.add('d-none');
       if (containerCard) containerCard.style.setProperty('--capa-cor', 'transparent');
     }
