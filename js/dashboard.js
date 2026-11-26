@@ -114,6 +114,11 @@ const Dashboard = (() => {
       capa.innerHTML = livro.URLCapa
         ? `<img src="${livro.URLCapa}" alt="Capa de ${Util.escapeHTML(livro.Título || '')}" loading="lazy">`
         : '<i class="fas fa-book text-muted"></i>';
+      capa.style.cursor = 'pointer';
+      capa.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (typeof Biblioteca !== 'undefined') Biblioteca.abrirDetalhes(livro.ID);
+      });
       item.appendChild(capa);
 
       const titulo = document.createElement('span');
@@ -412,6 +417,10 @@ const Dashboard = (() => {
         capaEl.innerHTML = livro.urlCapa
           ? `<img src="${livro.urlCapa}" alt="Capa" class="img-fluid rounded" style="max-height:70px;">`
           : '';
+        capaEl.style.cursor = livro.urlCapa ? 'pointer' : '';
+        capaEl.onclick = livro.urlCapa
+          ? () => { if (typeof Biblioteca !== 'undefined') Biblioteca.abrirDetalhes(livro.ID); }
+          : null;
       }
 
       // Cor dinâmica extraída da capa (ver Util.extrairCorMedia) — aplica no
@@ -484,7 +493,7 @@ const Dashboard = (() => {
     } else {
       if (tituloEl) tituloEl.textContent = 'Nenhum livro em andamento';
       if (progressoEl) progressoEl.textContent = '';
-      if (capaEl) capaEl.innerHTML = '';
+      if (capaEl) { capaEl.innerHTML = ''; capaEl.onclick = null; capaEl.style.cursor = ''; }
       if (previsaoEl) previsaoEl.classList.add('d-none');
       if (ritmoEl) ritmoEl.classList.add('d-none');
       if (tempoRestEl) tempoRestEl.classList.add('d-none');

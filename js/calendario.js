@@ -95,6 +95,14 @@ const CalendarioLeitura = (() => {
             ${badgeHtml}
           </div>
         `;
+        const capaEl = div.querySelector('img, i.fa-book');
+        if (capaEl && ultimoLivro.id) {
+          capaEl.style.cursor = 'pointer';
+          capaEl.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (typeof Biblioteca !== 'undefined') Biblioteca.abrirDetalhes(ultimoLivro.id);
+          });
+        }
       } else {
         div.innerHTML = `<small>${dia}</small>`;
       }

@@ -310,7 +310,14 @@ const Biblioteca = (() => {
     }
   }
 
-  return { init, abrirDetalhes: abrirModal };
+  // Abre o modal de detalhes a partir de qualquer tela (ex.: clique na capa).
+  async function abrirDetalhesPorId(id) {
+    if (!id) return;
+    if (!livros.some(l => l.ID === id)) await carregarLivros();
+    abrirModal(id);
+  }
+
+  return { init, abrirDetalhes: abrirDetalhesPorId };
 })();
 
 if (document.readyState === 'loading') {

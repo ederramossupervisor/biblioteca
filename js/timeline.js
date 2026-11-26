@@ -145,6 +145,13 @@ const Timeline = (() => {
       capa.src = item.urlCapa;
       capa.alt = '';
       capa.loading = 'lazy';
+      if (item.livroID) {
+        capa.style.cursor = 'pointer';
+        capa.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (typeof Biblioteca !== 'undefined') Biblioteca.abrirDetalhes(item.livroID);
+        });
+      }
       corpo.appendChild(capa);
     }
 
