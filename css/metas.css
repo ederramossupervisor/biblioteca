@@ -78,3 +78,79 @@
   font-weight: 700;
   color: var(--text-primary);
 }
+
+/* ===== Definir Metas: layout em blocos ===== */
+.metas-ano-linha {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+}
+.metas-ano-input {
+  width: 6.5rem;
+  font-weight: 600;
+  text-align: center;
+}
+.meta-campo {
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  background: var(--bg-secondary);
+}
+.meta-campo-rotulo {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.4rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-secondary);
+}
+.meta-campo-rotulo i { color: var(--primary); }
+.meta-campo .form-control-lg {
+  font-size: 1.5rem;
+  font-weight: 600;
+  padding: 0.35rem 0.6rem;
+}
+.metas-derivadas {
+  margin-top: 1rem;
+  padding: 0.85rem 1rem;
+  border: 1px dashed var(--border-color);
+  border-radius: var(--radius);
+}
+.metas-derivadas-titulo {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.65rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+.meta-derivada {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.55rem 0.25rem;
+  border-radius: var(--radius-sm);
+  background: var(--primary-light);
+}
+.meta-derivada strong {
+  font-size: 1.35rem;
+  line-height: 1.2;
+  color: var(--text-primary);
+}
+.meta-derivada span {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+.metas-derivadas-nota {
+  margin: 0.6rem 0 0;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
