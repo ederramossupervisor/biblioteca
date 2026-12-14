@@ -284,6 +284,29 @@
           </div>
         </div>
 
+        <!-- Indicadores discretos: quanto falta para as metas de páginas (js/dashboard.js) -->
+        <div class="metas-faltam d-none" id="metas-faltam" role="group" aria-label="Quanto falta para as metas de páginas">
+          <div class="metas-faltam-titulo">Falta para a meta</div>
+          <div class="metas-faltam-grade">
+            <div class="metas-faltam-item">
+              <div class="metas-faltam-topo"><span class="metas-faltam-rotulo">Hoje</span><span class="metas-faltam-valor" id="faltam-dia">–</span></div>
+              <div class="metas-faltam-barra"><span id="faltam-barra-dia"></span></div>
+            </div>
+            <div class="metas-faltam-item">
+              <div class="metas-faltam-topo"><span class="metas-faltam-rotulo">Semana</span><span class="metas-faltam-valor" id="faltam-semana">–</span></div>
+              <div class="metas-faltam-barra"><span id="faltam-barra-semana"></span></div>
+            </div>
+            <div class="metas-faltam-item">
+              <div class="metas-faltam-topo"><span class="metas-faltam-rotulo">Mês</span><span class="metas-faltam-valor" id="faltam-mes">–</span></div>
+              <div class="metas-faltam-barra"><span id="faltam-barra-mes"></span></div>
+            </div>
+            <div class="metas-faltam-item">
+              <div class="metas-faltam-topo"><span class="metas-faltam-rotulo">Ano</span><span class="metas-faltam-valor" id="faltam-ano">–</span></div>
+              <div class="metas-faltam-barra"><span id="faltam-barra-ano"></span></div>
+            </div>
+          </div>
+        </div>
+
         <!-- Últimos livros lidos: 5 no mobile, 10 no desktop (js/dashboard.js) -->
         <div class="card mt-3 shadow-sm" id="ultimos-lidos-card">
           <div class="card-body">
@@ -1167,37 +1190,36 @@
           <div class="card-header fw-bold"><i class="fas fa-bullseye me-2"></i>Definir Metas</div>
           <div class="card-body">
             <form id="metas-form">
+              <div class="metas-ano-linha">
+                <label for="meta-ano" class="form-label mb-0">Metas de</label>
+                <input type="number" id="meta-ano" class="form-control metas-ano-input" min="2020" max="2100" required>
+              </div>
+
               <div class="row g-3">
-                <div class="col-md-4">
-                  <label for="meta-ano" class="form-label">Ano</label>
-                  <input type="number" id="meta-ano" class="form-control" min="2020" max="2100" required>
+                <div class="col-sm-6">
+                  <div class="meta-campo">
+                    <label for="meta-livros" class="meta-campo-rotulo"><i class="fas fa-book"></i>Livros no ano</label>
+                    <input type="number" id="meta-livros" class="form-control form-control-lg" min="0" inputmode="numeric" placeholder="Ex: 24">
+                  </div>
                 </div>
-                <div class="col-md-4">
-                  <label for="meta-livros" class="form-label">Meta de livros</label>
-                  <input type="number" id="meta-livros" class="form-control" min="0">
-                </div>
-                <div class="col-md-4">
-                  <label for="meta-paginas" class="form-label">Meta de páginas</label>
-                  <input type="number" id="meta-paginas" class="form-control" min="0">
-                </div>
-                <div class="col-md-4">
-                  <label for="meta-mensal" class="form-label">Meta mensal (páginas)</label>
-                  <input type="number" id="meta-mensal" class="form-control" min="0">
-                </div>
-                <div class="col-md-4">
-                  <label for="meta-semanal" class="form-label">Meta semanal (páginas)</label>
-                  <input type="number" id="meta-semanal" class="form-control" min="0">
-                </div>
-                <div class="col-md-4">
-                  <label for="meta-diaria" class="form-label">Meta diária (páginas)</label>
-                  <input type="number" id="meta-diaria" class="form-control" min="0">
-                </div>
-                <div class="col-md-4">
-                  <label for="meta-sequencia" class="form-label">Meta de sequência (dias seguidos lendo)</label>
-                  <input type="number" id="meta-sequencia" class="form-control" min="0" placeholder="Ex: 30">
-                  <small class="text-muted">Compara com seu recorde de dias seguidos, não com a sequência de hoje.</small>
+                <div class="col-sm-6">
+                  <div class="meta-campo">
+                    <label for="meta-paginas" class="meta-campo-rotulo"><i class="fas fa-file-alt"></i>Páginas no ano</label>
+                    <input type="number" id="meta-paginas" class="form-control form-control-lg" min="0" inputmode="numeric" placeholder="Ex: 7000">
+                  </div>
                 </div>
               </div>
+
+              <div class="metas-derivadas" aria-live="polite">
+                <div class="metas-derivadas-titulo"><i class="fas fa-calculator"></i>Calculado a partir da meta de páginas</div>
+                <div class="row g-2">
+                  <div class="col-4"><div class="meta-derivada"><strong id="meta-diaria-valor">0</strong><span>por dia</span></div></div>
+                  <div class="col-4"><div class="meta-derivada"><strong id="meta-semanal-valor">0</strong><span>por semana</span></div></div>
+                  <div class="col-4"><div class="meta-derivada"><strong id="meta-mensal-valor">0</strong><span>por mês</span></div></div>
+                </div>
+                <p class="metas-derivadas-nota" id="metas-derivadas-nota">Informe a meta de páginas do ano para ver o ritmo necessário.</p>
+              </div>
+
               <button type="submit" class="btn btn-primary mt-3"><i class="fas fa-save me-1"></i>Salvar Metas</button>
             </form>
           </div>
@@ -1240,22 +1262,6 @@
               <div class="card-body">
                 <h5>Meta mensal</h5>
                 <p id="info-meta-mensal">Faltam 0 páginas para bater a meta mensal. Leia 0 páginas por dia.</p>
-              </div>
-            </div>
-          </div>
-          <div class="col-md-12" id="card-prog-sequencia" style="display:none;">
-            <div class="card shadow-sm">
-              <div class="card-body text-center">
-                <h5><i class="fas fa-fire text-orange me-1"></i>Sequência de dias</h5>
-                <div class="progress-ring-wrapper mx-auto">
-                  <svg class="progress-ring" viewBox="0 0 120 120">
-                    <circle class="progress-ring-bg" cx="60" cy="60" r="52"></circle>
-                    <circle class="progress-ring-fill ring-sequencia" id="prog-sequencia" cx="60" cy="60" r="52"></circle>
-                  </svg>
-                  <div class="progress-ring-label" id="prog-sequencia-label">0%</div>
-                </div>
-                <span id="texto-prog-sequencia">0 de 0 dias (recorde)</span>
-                <br><small class="text-muted" id="texto-sequencia-atual"></small>
               </div>
             </div>
           </div>
