@@ -486,8 +486,10 @@ const API = (() => {
 
     const { data: configLivroAtual } = await sb.from('configuracoes').select('valor').eq('chave', 'livroAtualID').maybeSingle();
     const livroAtualIDPref = configLivroAtual ? configLivroAtual.valor : null;
-    const { data: metaRow } = await sb.from('metas').select('meta_livros').eq('ano', anoAtual).maybeSingle();
+    const { data: metaRow } = await sb.from('metas').select('meta_livros,meta_paginas').eq('ano', anoAtual).maybeSingle();
     const metaLivros = metaRow ? Number(metaRow.meta_livros) || 0 : 0;
+    const metaPaginas = metaRow ? Number(metaRow.meta_paginas) || 0 : 0;
+    const metasPaginas = _derivarMetasPaginas(metaPaginas, anoAtual);
 
     livrosData.forEach((row) => {
       const status = row.status;
@@ -542,6 +544,7 @@ const API = (() => {
       paginasHoje, paginasSemana, paginasMes, paginasAno, minutosTotal,
       horasTotal: (minutosTotal / 60).toFixed(1), sequenciaAtual: seq.atual, maiorSequencia: seq.maior,
       totalLivros: livrosData.length, livrosFinalizadosAno, livrosFinalizadosMes, metaLivros, percentualMeta,
+      metaPaginas, metaMensal: metasPaginas.metaMensal, metaSemanal: metasPaginas.metaSemanal, metaDiaria: metasPaginas.metaDiaria,
       livroAtual, livrosLendo, paginasUltimos7Dias: paginasPorDia
     };
   }
@@ -915,12 +918,25 @@ const API = (() => {
   }
 
   // ========== METAS ==========
+  // Metas de páginas por mês/semana/dia derivadas da meta anual (fonte única:
+  // usada ao salvar, em getGoals e no dashboard). Arredonda pra cima.
+  function _derivarMetasPaginas(metaPaginas, ano) {
+    const anual = Number(metaPaginas) || 0;
+    const diasAno = ((ano % 4 === 0 && ano % 100 !== 0) || ano % 400 === 0) ? 366 : 365;
+    return {
+      metaMensal: Math.ceil(anual / 12),
+      metaSemanal: Math.ceil((anual * 7) / diasAno),
+      metaDiaria: Math.ceil(anual / diasAno)
+    };
+  }
   async function salvarMeta(meta) {
     const ano = Number(meta.ano) || new Date().getFullYear();
+    const derivadas = _derivarMetasPaginas(meta.metaPaginas, ano);
+    // meta_sequencia_dias fica de fora de propósito: a meta de sequência
+    // saiu da tela e o upsert não mexe em colunas que não são enviadas.
     const row = {
       ano, meta_livros: Number(meta.metaLivros) || 0, meta_paginas: Number(meta.metaPaginas) || 0,
-      meta_mensal: Number(meta.metaMensal) || 0, meta_semanal: Number(meta.metaSemanal) || 0,
-      meta_diaria: Number(meta.metaDiaria) || 0, meta_sequencia_dias: Number(meta.metaSequenciaDias) || 0
+      meta_mensal: derivadas.metaMensal, meta_semanal: derivadas.metaSemanal, meta_diaria: derivadas.metaDiaria
     };
     row.user_id = await uidAtual();
     const { error } = await sb.from('metas').upsert(row, { onConflict: 'user_id,ano' });
@@ -937,6 +953,8 @@ const API = (() => {
       metaSemanal: metaRow ? Number(metaRow.meta_semanal) || 0 : 0, metaDiaria: metaRow ? Number(metaRow.meta_diaria) || 0 : 0,
       metaSequenciaDias: metaRow ? Number(metaRow.meta_sequencia_dias) || 0 : 0
     };
+    // Mensal/semanal/diária sempre calculadas a partir da meta anual de páginas
+    Object.assign(meta, _derivarMetasPaginas(meta.metaPaginas, anoAtual));
 
     const livrosData = await todos('livros', 'status,data_termino');
     let livrosFinalizadosAno = 0;
@@ -953,7 +971,8 @@ const API = (() => {
     let paginasLidasMes = 0;
     (sessMes || []).forEach((s) => { paginasLidasMes += Number(s.paginas_lidas) || 0; });
 
-    const diasRestantesMes = new Date(anoAtual, mesAtual + 1, 0).getDate() - new Date().getDate();
+    // dias restantes no mês, contando hoje
+    const diasRestantesMes = new Date(anoAtual, mesAtual + 1, 0).getDate() - new Date().getDate() + 1;
     const paginasParaMetaMensal = Math.max(0, meta.metaMensal - paginasLidasMes);
     const paginasPorDiaNecessarias = diasRestantesMes > 0 ? Math.ceil(paginasParaMetaMensal / diasRestantesMes) : 0;
 
