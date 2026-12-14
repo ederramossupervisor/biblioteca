@@ -14,20 +14,25 @@ const Metas = (() => {
     const form = document.getElementById('metas-form');
     document.getElementById('meta-ano').value = new Date().getFullYear();
 
+    // Recalcula o ritmo (dia/semana/mês) enquanto digita
+    ['meta-paginas', 'meta-ano'].forEach(id => {
+      document.getElementById(id).addEventListener('input', atualizarDerivadas);
+    });
+
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (!navigator.onLine) {
         Util.toast('Você está offline. Conecte-se para salvar metas.', 'warning');
         return;
       }
+      const ano = Number(document.getElementById('meta-ano').value) || new Date().getFullYear();
+      const metaPaginas = Number(document.getElementById('meta-paginas').value) || 0;
       const meta = {
-        ano: Number(document.getElementById('meta-ano').value) || new Date().getFullYear(),
+        ano,
         metaLivros: Number(document.getElementById('meta-livros').value) || 0,
-        metaPaginas: Number(document.getElementById('meta-paginas').value) || 0,
-        metaMensal: Number(document.getElementById('meta-mensal').value) || 0,
-        metaSemanal: Number(document.getElementById('meta-semanal').value) || 0,
-        metaDiaria: Number(document.getElementById('meta-diaria').value) || 0,
-        metaSequenciaDias: Number(document.getElementById('meta-sequencia').value) || 0
+        metaPaginas,
+        // mensal/semanal/diária são sempre derivadas da meta anual de páginas
+        ...derivarMetasPaginas(metaPaginas, ano)
       };
       try {
         const resp = await API.enviar({ acao: 'saveGoal', meta });
@@ -39,6 +44,32 @@ const Metas = (() => {
         Util.toast('Erro ao salvar metas: ' + err.message, 'danger');
       }
     });
+  }
+
+  // Metas de páginas por dia/semana/mês a partir da meta anual (mesma regra
+  // de API.obterMetas: arredonda pra cima; ano bissexto tem 366 dias).
+  function derivarMetasPaginas(metaPaginas, ano) {
+    const anual = Number(metaPaginas) || 0;
+    const diasAno = ((ano % 4 === 0 && ano % 100 !== 0) || ano % 400 === 0) ? 366 : 365;
+    return {
+      metaMensal: Math.ceil(anual / 12),
+      metaSemanal: Math.ceil((anual * 7) / diasAno),
+      metaDiaria: Math.ceil(anual / diasAno),
+      diasAno
+    };
+  }
+
+  function atualizarDerivadas() {
+    const anual = Number(document.getElementById('meta-paginas').value) || 0;
+    const ano = Number(document.getElementById('meta-ano').value) || new Date().getFullYear();
+    const d = derivarMetasPaginas(anual, ano);
+    const fmt = (n) => n.toLocaleString('pt-BR');
+    document.getElementById('meta-diaria-valor').textContent = fmt(d.metaDiaria);
+    document.getElementById('meta-semanal-valor').textContent = fmt(d.metaSemanal);
+    document.getElementById('meta-mensal-valor').textContent = fmt(d.metaMensal);
+    document.getElementById('metas-derivadas-nota').textContent = anual > 0
+      ? `${fmt(anual)} páginas ÷ ${d.diasAno} dias do ano. Semana = 7 dias; mês = 1/12 da meta.`
+      : 'Informe a meta de páginas do ano para ver o ritmo necessário.';
   }
 
   async function carregarMetas() {
@@ -60,11 +91,8 @@ const Metas = (() => {
           paginasLidasMes: 0,
           percentualLivros: 0,
           percentualPaginas: 0,
-          paginasParaMetaMensal: cached.metaMensal || 0,
-          paginasPorDiaNecessarias: 0,
-          sequenciaAtual: 0,
-          maiorSequencia: 0,
-          percentualSequencia: 0
+          paginasParaMetaMensal: 0,
+          paginasPorDiaNecessarias: 0
         };
         exibirProgresso(cached, progresso);
         Util.toast('Modo offline - metas do último acesso.', 'info');
@@ -76,10 +104,7 @@ const Metas = (() => {
     document.getElementById('meta-ano').value = meta.ano;
     document.getElementById('meta-livros').value = meta.metaLivros || 0;
     document.getElementById('meta-paginas').value = meta.metaPaginas || 0;
-    document.getElementById('meta-mensal').value = meta.metaMensal || 0;
-    document.getElementById('meta-semanal').value = meta.metaSemanal || 0;
-    document.getElementById('meta-diaria').value = meta.metaDiaria || 0;
-    document.getElementById('meta-sequencia').value = meta.metaSequenciaDias || 0;
+    atualizarDerivadas();
 
     atualizarAnel('prog-livros', 'prog-livros-label', prog.percentualLivros);
     document.getElementById('texto-prog-livros').textContent =
@@ -89,23 +114,18 @@ const Metas = (() => {
     document.getElementById('texto-prog-paginas').textContent =
       `${prog.paginasLidasAno.toLocaleString('pt-BR')} de ${meta.metaPaginas.toLocaleString('pt-BR')} páginas`;
 
-    document.getElementById('info-meta-mensal').textContent =
-      `Faltam ${prog.paginasParaMetaMensal.toLocaleString('pt-BR')} páginas para bater a meta mensal. ` +
-      (prog.paginasPorDiaNecessarias > 0
-        ? `Leia ${prog.paginasPorDiaNecessarias} páginas por dia.`
-        : 'Meta mensal já batida!');
-
-    const cardSequencia = document.getElementById('card-prog-sequencia');
-    if (meta.metaSequenciaDias > 0 && prog.maiorSequencia !== undefined) {
-      cardSequencia.style.display = '';
-      const pct = prog.percentualSequencia || 0;
-      atualizarAnel('prog-sequencia', 'prog-sequencia-label', pct);
-      document.getElementById('texto-prog-sequencia').textContent =
-        `${prog.maiorSequencia} de ${meta.metaSequenciaDias} dias (recorde)`;
-      document.getElementById('texto-sequencia-atual').textContent =
-        `Sequência atual: ${prog.sequenciaAtual} dia${prog.sequenciaAtual === 1 ? '' : 's'}`;
+    const infoMensal = document.getElementById('info-meta-mensal');
+    if (!(meta.metaMensal > 0)) {
+      infoMensal.textContent = 'Defina a meta de páginas do ano para acompanhar a meta mensal.';
+    } else if (prog.paginasParaMetaMensal > 0) {
+      infoMensal.textContent =
+        `Faltam ${prog.paginasParaMetaMensal.toLocaleString('pt-BR')} páginas para bater a meta mensal ` +
+        `(${meta.metaMensal.toLocaleString('pt-BR')}). ` +
+        (prog.paginasPorDiaNecessarias > 0
+          ? `Leia ${prog.paginasPorDiaNecessarias} ${prog.paginasPorDiaNecessarias === 1 ? 'página' : 'páginas'} por dia.`
+          : '');
     } else {
-      cardSequencia.style.display = 'none';
+      infoMensal.textContent = 'Meta mensal já batida!';
     }
   }
 
