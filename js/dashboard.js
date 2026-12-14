@@ -377,6 +377,44 @@ const Dashboard = (() => {
     barra.style.width = d.percentualMeta + '%';
     barra.textContent = d.percentualMeta + '%';
     barra.setAttribute('aria-valuenow', d.percentualMeta);
+
+    renderizarFaltantes(d);
+  }
+
+  // Indicadores discretos: quantas páginas faltam para a meta do dia, da
+  // semana (começa no domingo, como paginasSemana), do mês e do ano.
+  // Some sozinho se não há meta de páginas (ou se o cache é anterior a ela).
+  function renderizarFaltantes(d) {
+    const box = document.getElementById('metas-faltam');
+    if (!box) return;
+    const metaAno = Number(d.metaPaginas) || 0;
+    if (metaAno <= 0 || d.metaDiaria === undefined) {
+      box.classList.add('d-none');
+      return;
+    }
+    const periodos = [
+      { id: 'dia', feito: d.paginasHoje, meta: d.metaDiaria, quando: 'hoje' },
+      { id: 'semana', feito: d.paginasSemana, meta: d.metaSemanal, quando: 'na semana' },
+      { id: 'mes', feito: d.paginasMes, meta: d.metaMensal, quando: 'no mês' },
+      { id: 'ano', feito: d.paginasAno, meta: metaAno, quando: 'no ano' }
+    ];
+    periodos.forEach(p => {
+      const valorEl = document.getElementById('faltam-' + p.id);
+      const barraEl = document.getElementById('faltam-barra-' + p.id);
+      if (!valorEl || !barraEl) return;
+      const feito = Number(p.feito) || 0;
+      const meta = Number(p.meta) || 0;
+      const falta = Math.max(0, meta - feito);
+      const pct = meta > 0 ? Math.min(100, Math.round((feito / meta) * 100)) : 0;
+      valorEl.textContent = falta > 0 ? `${falta.toLocaleString('pt-BR')} pág.` : '✓ batida';
+      barraEl.style.width = pct + '%';
+      const item = valorEl.closest('.metas-faltam-item');
+      if (item) {
+        item.classList.toggle('batida', falta === 0);
+        item.title = `${feito.toLocaleString('pt-BR')} de ${meta.toLocaleString('pt-BR')} páginas ${p.quando}`;
+      }
+    });
+    box.classList.remove('d-none');
   }
 
   function animarContador(id, valorFinal) {
