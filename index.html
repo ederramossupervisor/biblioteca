@@ -547,6 +547,41 @@
               </div>
             </div>
 
+              <div class="card mb-3">
+                <div class="card-header fw-bold">Obra em volumes / Coleção</div>
+                <div class="card-body">
+                  <div class="mb-3">
+                    <label for="obra" class="form-label">Obra em volumes (um livro só dividido)</label>
+                    <input type="text" id="obra" class="form-control" placeholder="Ex.: Dom Quixote">
+                    <small class="text-muted">Preencha nos volumes da mesma obra. Ela só conta como 1 livro lido quando todos os volumes forem finalizados; as páginas contam sempre.</small>
+                  </div>
+                  <div class="row g-2">
+                    <div class="col-md-6">
+                      <label for="volumeNumero" class="form-label">Volume nº</label>
+                      <input type="number" id="volumeNumero" class="form-control" min="1" placeholder="Ex.: 1">
+                    </div>
+                    <div class="col-md-6">
+                      <label for="volumeTotal" class="form-label">Total de volumes</label>
+                      <input type="number" id="volumeTotal" class="form-control" min="2" placeholder="Ex.: 2">
+                    </div>
+                  </div>
+                  <div class="mb-3 mt-3">
+                    <label for="colecao" class="form-label">Coleção / série (livros diferentes)</label>
+                    <input type="text" id="colecao" class="form-control" placeholder="Ex.: Coleção Clássicos Zahar">
+                    <small class="text-muted">Cada livro conta sozinho; a coleção aparece nas estatísticas como “x de y lidos”.</small>
+                  </div>
+                  <div class="row g-2">
+                    <div class="col-md-6">
+                      <label for="colecaoNumero" class="form-label">Nº na coleção</label>
+                      <input type="number" id="colecaoNumero" class="form-control" min="1">
+                    </div>
+                    <div class="col-md-6">
+                      <label for="colecaoTotal" class="form-label">Total da coleção</label>
+                      <input type="number" id="colecaoTotal" class="form-control" min="1" placeholder="Se souber">
+                    </div>
+                  </div>
+                </div>
+              </div>
             <!-- Coluna direita -->
             <div class="col-md-6">
               <div class="card mb-3">
@@ -880,7 +915,12 @@
 <div class="row g-3">
   <!-- Linha 1 -->
   <div class="col-md-6">
-    <div class="card shadow-sm">
+          <div class="card mb-4" id="card-obras-colecoes" style="display:none;">
+        <div class="card-header fw-bold"><i class="fas fa-layer-group me-2"></i>Obras em volumes e coleções</div>
+        <div class="card-body" id="obras-colecoes-container"></div>
+      </div>
+
+<div class="card shadow-sm">
       <div class="card-header fw-bold"><i class="fas fa-book me-2"></i>Livros finalizados por mês <span id="titulo-ano-finalizados-mes"></span></div>
       <div class="card-body">
         <canvas id="grafico-finalizados-mes" height="200"></canvas>

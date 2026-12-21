@@ -901,12 +901,20 @@ const Leitura = (() => {
     return promessaLivros;
   }
 
+
+  // Rótulo do seletor de livro: volumes da mesma obra precisam se distinguir.
+  function rotuloLivro(livro) {
+    const vol = livro.VolumeNumero ? ` — vol. ${livro.VolumeNumero}${livro.VolumeTotal ? ' de ' + livro.VolumeTotal : ''}` : '';
+    const sub = livro.Subtítulo ? `: ${livro.Subtítulo}` : '';
+    return `${livro.Título}${sub}${vol} - ${livro.Autor} (${livro.Status})`;
+  }
+
   function renderizarDatalist() {
     livroDatalist.innerHTML = '';
     livroMap = {};
     livrosCache.forEach(livro => {
       const option = document.createElement('option');
-      const texto = `${livro.Título} - ${livro.Autor} (${livro.Status})`;
+      const texto = rotuloLivro(livro);
       option.value = texto;
       livroMap[texto] = livro.ID;
       livroDatalist.appendChild(option);
@@ -933,7 +941,7 @@ const Leitura = (() => {
       }
     }
 
-    const texto = `${livroPadrao.Título} - ${livroPadrao.Autor} (${livroPadrao.Status})`;
+    const texto = rotuloLivro(livroPadrao);
     livroInput.value = texto;
     aplicarModoRegistro({ avisar: true });
     livroInfo.innerHTML = `
@@ -1417,7 +1425,7 @@ const Leitura = (() => {
     if (tempoAtivoInput) tempoAtivoInput.value = '';
     const livroEdit = livrosCache.find(l => l.ID === sess.LivroID);
     if (livroEdit) {
-      livroInput.value = `${livroEdit.Título} - ${livroEdit.Autor} (${livroEdit.Status})`;
+      livroInput.value = rotuloLivro(livroEdit);
       atualizarMediaSession(livroEdit);
     }
     dataInput.value = sess.Data;

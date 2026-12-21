@@ -117,6 +117,12 @@ const Livros = (() => {
     if (livro.URLCapa || livro.ImagemCapa) {
       mostrarCapa(livro.URLCapa || livro.ImagemCapa);
     }
+    document.getElementById('obra').value = livro.Obra || '';
+    document.getElementById('volumeNumero').value = livro.VolumeNumero || '';
+    document.getElementById('volumeTotal').value = livro.VolumeTotal || '';
+    document.getElementById('colecao').value = livro.Colecao || '';
+    document.getElementById('colecaoNumero').value = livro.ColecaoNumero || '';
+    document.getElementById('colecaoTotal').value = livro.ColecaoTotal || '';
     document.getElementById('data-inicio').value = livro.DataInício || '';
     document.getElementById('data-termino').value = livro.DataTérmino || '';
   }
@@ -164,7 +170,13 @@ const Livros = (() => {
       paginasExtraAno: document.getElementById('paginasExtraAno').value
         ? Number(document.getElementById('paginasExtraAno').value)
         : '',
-      dataTermino: document.getElementById('data-termino').value
+      dataTermino: document.getElementById('data-termino').value,
+      obra: document.getElementById('obra').value,
+      volumeNumero: document.getElementById('volumeNumero').value,
+      volumeTotal: document.getElementById('volumeTotal').value,
+      colecao: document.getElementById('colecao').value,
+      colecaoNumero: document.getElementById('colecaoNumero').value,
+      colecaoTotal: document.getElementById('colecaoTotal').value
     };
 
     const btnSubmit = form.querySelector('button[type="submit"]');

@@ -88,6 +88,9 @@ const Biblioteca = (() => {
     if (termo) {
       filtrados = filtrados.filter(l =>
         textoSeguro(l.Título).includes(termo) ||
+        textoSeguro(l.Subtítulo).includes(termo) ||
+        textoSeguro(l.Obra).includes(termo) ||
+        textoSeguro(l.Colecao).includes(termo) ||
         textoSeguro(l.Autor).includes(termo) ||
         textoSeguro(l.Tags).includes(termo)
       );
@@ -135,6 +138,20 @@ const Biblioteca = (() => {
     }
   }
 
+
+  function volumesDaObra(livro) {
+    if (!livro.Obra) return [];
+    return livros.filter(l => (l.Obra || '').toLowerCase() === livro.Obra.toLowerCase())
+      .sort((a, b) => (Number(a.VolumeNumero) || 0) - (Number(b.VolumeNumero) || 0));
+  }
+  function progressoObraTexto(livro) {
+    const vols = volumesDaObra(livro);
+    const fin = vols.filter(v => v.Status === 'Finalizado').length;
+    const pag = vols.reduce((s, v) => s + (Number(v.NúmeroPáginas) || 0), 0);
+    const lidas = vols.reduce((s, v) => s + (Number(v.PáginasLidas) || 0), 0);
+    return `Obra: ${fin} de ${livro.VolumeTotal} volumes finalizados · ${lidas} de ${pag} páginas`;
+  }
+
   function renderizarGrade(livrosFiltrados) {
   grid.innerHTML = '';
   if (livrosFiltrados.length === 0) {
@@ -157,6 +174,9 @@ const Biblioteca = (() => {
             <div class="titulo fw-bold mb-1">${Util.escapeHTML(livro.Título) || 'Sem título'}</div>
             <div class="autor text-muted small mb-2">${Util.escapeHTML(livro.Autor) || 'Desconhecido'}</div>
             <span class="badge ${getStatusBadgeClass(livro.Status)} me-1">${livro.Status}</span>
+            ${livro.Obra && livro.VolumeTotal > 1 ? `<span class="badge bg-secondary me-1">${Util.escapeHTML(livro.Obra)} · vol. ${livro.VolumeNumero || '?'} de ${livro.VolumeTotal}</span>` : ''}
+            ${livro.Colecao ? `<span class="badge bg-info text-dark me-1">${Util.escapeHTML(livro.Colecao)}${livro.ColecaoNumero ? ' nº ' + livro.ColecaoNumero : ''}</span>` : ''}
+            ${livro.Obra && livro.VolumeTotal > 1 ? `<div class="small text-muted mt-1">${progressoObraTexto(livro)}</div>` : ''}
             <div class="mt-2">${renderizarEstrelas(livro.Nota, livro.ID, true)}</div>
           </div>
           <!-- Capa à direita -->
@@ -219,6 +239,8 @@ const Biblioteca = (() => {
             <tr><td><strong>Ano</strong></td><td>${livro.Ano || '-'}</td></tr>
             <tr><td><strong>Páginas</strong></td><td>${livro.NúmeroPáginas || '-'}</td></tr>
             <tr><td><strong>Páginas lidas</strong></td><td>${livro.PáginasLidas || 0} (${progresso}%)</td></tr>
+            ${livro.Obra && livro.VolumeTotal > 1 ? `<tr><td><strong>Obra</strong></td><td>${Util.escapeHTML(livro.Obra)} — volume ${livro.VolumeNumero || '?'} de ${livro.VolumeTotal}<br><small class="text-muted">${progressoObraTexto(livro)}. Conta como 1 livro lido só com todos os volumes finalizados.</small></td></tr>` : ''}
+            ${livro.Colecao ? `<tr><td><strong>Coleção</strong></td><td>${Util.escapeHTML(livro.Colecao)}${livro.ColecaoNumero ? ' nº ' + livro.ColecaoNumero : ''}${livro.ColecaoTotal ? ' de ' + livro.ColecaoTotal : ''}</td></tr>` : ''}
             <tr><td><strong>Formato</strong></td><td>${Util.escapeHTML(livro.Formato) || '-'}</td></tr>
             <tr><td><strong>Início</strong></td><td>${formatarData(livro.DataInício)}</td></tr>
             <tr><td><strong>Término</strong></td><td>${formatarData(livro.DataTérmino)}</td></tr>
@@ -228,6 +250,7 @@ const Biblioteca = (() => {
             <tr><td><strong>ISBN</strong></td><td>${Util.escapeHTML(livro.ISBN) || '-'}</td></tr>
             <tr><td><strong>Cadastro</strong></td><td>${Util.formatDate(livro.DataCadastro)}</td></tr>
           </table>
+          ${livro.Obra && livro.VolumeTotal > 1 ? `<div class="d-flex gap-2 flex-wrap mb-2">${volumesDaObra(livro).map(v => `<div class="text-center" style="width:64px">${v.URLCapa ? `<img src="${v.URLCapa}" alt="Capa do volume ${v.VolumeNumero}" class="img-fluid rounded shadow-sm">` : '<i class="fas fa-book fa-2x text-muted"></i>'}<div class="small text-muted">vol. ${v.VolumeNumero || '?'}<br>${Util.escapeHTML(v.Status || '')}</div></div>`).join('')}</div>` : ''}
           ${livro.Observacoes ? `<p><strong>Observações:</strong> ${Util.escapeHTML(livro.Observacoes)}</p>` : ''}
           <div class="mt-3 d-flex gap-2 flex-wrap">
             <button class="btn btn-outline-primary btn-editar-livro" data-id="${livro.ID}">Editar</button>

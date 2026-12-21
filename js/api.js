@@ -47,14 +47,18 @@ const API = (() => {
       ImagemCapa: r.imagem_capa || '', URLCapa: r.url_capa || '', DataCadastro: r.data_cadastro || '',
       ÚltimaAtualização: r.ultima_atualizacao || '', PáginasLidas: r.paginas_lidas || 0,
       PaginasAnosAnteriores: r.paginas_anos_anteriores || 0, PaginasExtra: r.paginas_extra || 0,
-      PaginasExtraAno: r.paginas_extra_ano || ''
+      PaginasExtraAno: r.paginas_extra_ano || '', Obra: r.obra || '', VolumeNumero: r.volume_numero || '',
+      VolumeTotal: r.volume_total || '', Colecao: r.colecao || '', ColecaoNumero: r.colecao_numero || '',
+      ColecaoTotal: r.colecao_total || ''
     };
   }
   function mapLivroResumo(r) {
     return {
       ID: r.id, Título: r.titulo || '', Autor: r.autor || '', NúmeroPáginas: r.numero_paginas || '',
       Status: r.status || '', PáginasLidasAcumuladas: r.paginas_lidas || 0,
-      URLCapa: r.url_capa || r.imagem_capa || '', ImagemCapa: r.imagem_capa || r.url_capa || ''
+      URLCapa: r.url_capa || r.imagem_capa || '', ImagemCapa: r.imagem_capa || r.url_capa || '',
+      Obra: r.obra || '', VolumeNumero: r.volume_numero || '', VolumeTotal: r.volume_total || '',
+      Colecao: r.colecao || '', ColecaoNumero: r.colecao_numero || '', ColecaoTotal: r.colecao_total || ''
     };
   }
   function mapLivroInput(book) {
@@ -72,7 +76,13 @@ const API = (() => {
       imagem_capa: book.imagemCapa || '', url_capa: book.urlCapa || '',
       paginas_anos_anteriores: Number(book.paginasAnosAnteriores) || 0,
       paginas_extra: Number(book.paginasExtra) || 0,
-      paginas_extra_ano: book.paginasExtraAno || null
+      paginas_extra_ano: book.paginasExtraAno || null,
+      obra: (book.obra || '').trim() || null,
+      volume_numero: Number(book.volumeNumero) || null,
+      volume_total: Number(book.volumeTotal) || null,
+      colecao: (book.colecao || '').trim() || null,
+      colecao_numero: Number(book.colecaoNumero) || null,
+      colecao_total: Number(book.colecaoTotal) || null
     };
   }
   function mapSessaoFull(r) {
@@ -110,6 +120,114 @@ const API = (() => {
     const mm = String(d.getMonth() + 1).padStart(2, '0');
     const dd = String(d.getDate()).padStart(2, '0');
     return `${y}-${mm}-${dd}`;
+  }
+
+
+  // ========== OBRA EM VOLUMES / COLEÇÃO ==========
+  // Volume: registro próprio (capa/páginas/status), ligado pela `obra`.
+  // A obra só conta como 1 livro lido quando TODOS os volumes finalizam;
+  // páginas contam sempre, volume a volume. Coleção: cada livro conta
+  // sozinho; a coleção só ganha estatística própria (x de y).
+  function _ehVolume(l) {
+    return !!((l.obra || '').toString().trim()) && (Number(l.volume_total) || 0) > 1;
+  }
+  function _chaveObra(l) { return (l.obra || '').toString().trim().toLowerCase(); }
+  // Lista de "livros concluídos" já colapsada: livro comum finalizado = 1;
+  // obra em volumes completa = 1 (data = término do último volume).
+  function _concluidosColapsados(livrosRaw) {
+    const concluidos = [];
+    const obras = {};
+    (livrosRaw || []).forEach((l) => {
+      if (_ehVolume(l)) {
+        const chave = _chaveObra(l);
+        if (!obras[chave]) obras[chave] = [];
+        obras[chave].push(l);
+        return;
+      }
+      if (l.status !== 'Finalizado') return;
+      concluidos.push({
+        titulo: l.titulo || '', autor: l.autor || '', editora: l.editora || '',
+        genero: l.genero || '', subgenero: (l.subgenero || '').toString().trim(),
+        numPag: Number(l.numero_paginas) || 0,
+        dataTermino: l.data_termino ? parseDataLocal(l.data_termino) : null
+      });
+    });
+    Object.values(obras).forEach((volumes) => {
+      const total = Math.max(...volumes.map((v) => Number(v.volume_total) || 0));
+      const numeros = new Set(volumes.map((v) => Number(v.volume_numero) || 0));
+      const completa = total > 1 && numeros.size >= total
+        && volumes.every((v) => v.status === 'Finalizado');
+      if (!completa) return;
+      const datas = volumes.map((v) => v.data_termino ? parseDataLocal(v.data_termino) : null);
+      const dataTermino = datas.every((d) => d && !isNaN(d.getTime()))
+        ? new Date(Math.max(...datas.map((d) => d.getTime()))) : null;
+      const ultimo = volumes.slice().sort((a, b) => (Number(a.volume_numero) || 0) - (Number(b.volume_numero) || 0)).pop();
+      concluidos.push({
+        titulo: (ultimo.obra || ultimo.titulo || '').toString().trim(),
+        autor: ultimo.autor || '', editora: ultimo.editora || '',
+        genero: ultimo.genero || '', subgenero: (ultimo.subgenero || '').toString().trim(),
+        numPag: volumes.reduce((soma, v) => soma + (Number(v.numero_paginas) || 0), 0),
+        dataTermino
+      });
+    });
+    return concluidos;
+  }
+  // Conta concluídos num ano (e mês, se dado). Sem data de término conta no
+  // ano corrente, como o app já fazia. ano=null conta todos os tempos.
+  function _contarConcluidos(livrosRaw, ano, mes) {
+    const anoCorrente = new Date().getFullYear();
+    return _concluidosColapsados(livrosRaw).filter((c) => {
+      if (ano === null || ano === undefined) return true;
+      if (!c.dataTermino || isNaN(c.dataTermino.getTime())) {
+        return ano === anoCorrente && (mes === null || mes === undefined);
+      }
+      if (c.dataTermino.getFullYear() !== ano) return false;
+      return mes === null || mes === undefined || c.dataTermino.getMonth() === mes;
+    }).length;
+  }
+  function _estatisticasColecoes(livrosRaw) {
+    const mapa = {};
+    (livrosRaw || []).forEach((l) => {
+      const nome = (l.colecao || '').toString().trim();
+      if (!nome) return;
+      const chave = nome.toLowerCase();
+      if (!mapa[chave]) mapa[chave] = { nome, registrados: 0, lidos: 0, lendo: 0, totalInformado: 0, paginas: 0, paginasLidas: 0 };
+      const c = mapa[chave];
+      c.registrados++;
+      if (l.status === 'Finalizado') c.lidos++;
+      if (l.status === 'Lendo') c.lendo++;
+      c.totalInformado = Math.max(c.totalInformado, Number(l.colecao_total) || 0);
+      c.paginas += Number(l.numero_paginas) || 0;
+      c.paginasLidas += Number(l.paginas_lidas) || 0;
+    });
+    return Object.values(mapa).map((c) => ({
+      nome: c.nome, registrados: c.registrados, lidos: c.lidos, lendo: c.lendo,
+      total: c.totalInformado || c.registrados, paginas: c.paginas, paginasLidas: c.paginasLidas
+    })).sort((a, b) => a.nome.localeCompare(b.nome));
+  }
+  function _progressoObras(livrosRaw) {
+    const mapa = {};
+    (livrosRaw || []).forEach((l) => {
+      if (!_ehVolume(l)) return;
+      const chave = _chaveObra(l);
+      if (!mapa[chave]) mapa[chave] = { nome: (l.obra || '').toString().trim(), volumes: [] };
+      mapa[chave].volumes.push(l);
+    });
+    return Object.values(mapa).map((o) => {
+      const volumes = o.volumes.slice().sort((a, b) => (Number(a.volume_numero) || 0) - (Number(b.volume_numero) || 0));
+      const total = Math.max(...volumes.map((v) => Number(v.volume_total) || 0));
+      return {
+        nome: o.nome, total, registrados: volumes.length,
+        finalizados: volumes.filter((v) => v.status === 'Finalizado').length,
+        paginas: volumes.reduce((s, v) => s + (Number(v.numero_paginas) || 0), 0),
+        paginasLidas: volumes.reduce((s, v) => s + (Number(v.paginas_lidas) || 0), 0),
+        volumes: volumes.map((v) => ({
+          numero: Number(v.volume_numero) || 0, titulo: v.titulo || '', subtitulo: v.subtitulo || '',
+          status: v.status || '', paginas: Number(v.numero_paginas) || 0,
+          paginasLidas: Number(v.paginas_lidas) || 0, urlCapa: v.url_capa || v.imagem_capa || ''
+        }))
+      };
+    }).sort((a, b) => a.nome.localeCompare(b.nome));
   }
 
   // ========== LIVROS ==========
@@ -161,6 +279,12 @@ const API = (() => {
     if (tem('paginasAnosAnteriores')) row.paginas_anos_anteriores = Number(book.paginasAnosAnteriores) || 0;
     if (tem('paginasExtra')) row.paginas_extra = Number(book.paginasExtra) || 0;
     if (tem('paginasExtraAno')) row.paginas_extra_ano = book.paginasExtraAno || null;
+    if (tem('obra')) row.obra = (book.obra || '').trim() || null;
+    if (tem('volumeNumero')) row.volume_numero = Number(book.volumeNumero) || null;
+    if (tem('volumeTotal')) row.volume_total = Number(book.volumeTotal) || null;
+    if (tem('colecao')) row.colecao = (book.colecao || '').trim() || null;
+    if (tem('colecaoNumero')) row.colecao_numero = Number(book.colecaoNumero) || null;
+    if (tem('colecaoTotal')) row.colecao_total = Number(book.colecaoTotal) || null;
 
     return row;
   }
@@ -491,17 +615,10 @@ const API = (() => {
     const metaPaginas = metaRow ? Number(metaRow.meta_paginas) || 0 : 0;
     const metasPaginas = _derivarMetasPaginas(metaPaginas, anoAtual);
 
+    livrosFinalizadosAno = _contarConcluidos(livrosData, anoAtual);
+    livrosFinalizadosMes = _contarConcluidos(livrosData, anoAtual, mesAtual);
     livrosData.forEach((row) => {
       const status = row.status;
-      const dataTermino = row.data_termino ? parseDataLocal(row.data_termino) : null;
-      if (status === 'Finalizado') {
-        if (dataTermino && !isNaN(dataTermino.getTime())) {
-          if (dataTermino.getFullYear() === anoAtual) {
-            livrosFinalizadosAno++;
-            if (dataTermino.getMonth() === mesAtual) livrosFinalizadosMes++;
-          }
-        } else { livrosFinalizadosAno++; }
-      }
       if (status === 'Lendo') {
         const livro = {
           ID: row.id, titulo: row.titulo || '', autor: row.autor || '',
@@ -545,7 +662,8 @@ const API = (() => {
       horasTotal: (minutosTotal / 60).toFixed(1), sequenciaAtual: seq.atual, maiorSequencia: seq.maior,
       totalLivros: livrosData.length, livrosFinalizadosAno, livrosFinalizadosMes, metaLivros, percentualMeta,
       metaPaginas, metaMensal: metasPaginas.metaMensal, metaSemanal: metasPaginas.metaSemanal, metaDiaria: metasPaginas.metaDiaria,
-      livroAtual, livrosLendo, paginasUltimos7Dias: paginasPorDia
+      livroAtual, livrosLendo, paginasUltimos7Dias: paginasPorDia,
+      colecoes: _estatisticasColecoes(livrosData), obras: _progressoObras(livrosData)
     };
   }
 
@@ -562,13 +680,10 @@ const API = (() => {
     })).filter((s) => s.data && !isNaN(s.data.getTime()));
     const sessoes = todasSessoes.filter((s) => s.data >= inicioAno && s.data <= fimAno);
 
-    const livrosRaw = await todos('livros', 'id,titulo,autor,editora,genero,subgenero,numero_paginas,status,data_termino');
-    const todosLivros = livrosRaw.map((l) => ({
-      ID: l.id, titulo: l.titulo || '', autor: l.autor || '', editora: l.editora || '', genero: l.genero || '', subgenero: (l.subgenero || '').toString().trim(),
-      numPag: Number(l.numero_paginas) || 0, status: l.status || '',
-      dataTermino: l.data_termino ? parseDataLocal(l.data_termino) : null
-    }));
-    const livrosAno = todosLivros.filter((l) => l.status === 'Finalizado' && l.dataTermino && l.dataTermino.getFullYear() === ano);
+    const livrosRaw = await todos('livros', 'id,titulo,autor,editora,genero,subgenero,numero_paginas,paginas_lidas,status,data_termino,obra,volume_numero,volume_total,colecao,colecao_numero,colecao_total,subtitulo,url_capa,imagem_capa');
+    // Contagem de livros: obra em volumes conta 1, só completa (ver _concluidosColapsados).
+    const livrosAno = _concluidosColapsados(livrosRaw)
+      .filter((l) => l.dataTermino && l.dataTermino.getFullYear() === ano);
 
     const nomesMeses = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
     const labelsMeses = []; const finalizadosPorMes = [];
@@ -666,7 +781,8 @@ const API = (() => {
       tempoPorDiaSemana: { labels: diasDaSemana, valores: tempoPorDiaSemana }, velocidadeMedia,
       velocidadeMensal: { labels: labelsMesesVelocidade, valores: velocidadeMensalValores },
       topAutores, topEditoras, topDiasLeitura, heatmap, insights, totalLivros: livrosAno.length,
-      totalPaginas: paginasAno2, paginasAno: paginasAno2, totalHoras: (totalMinutosAno / 60).toFixed(1)
+      totalPaginas: paginasAno2, paginasAno: paginasAno2, totalHoras: (totalMinutosAno / 60).toFixed(1),
+      colecoes: _estatisticasColecoes(livrosRaw), obras: _progressoObras(livrosRaw)
     };
   }
 
@@ -684,12 +800,10 @@ const API = (() => {
     const diasComLeitura = Object.keys(diasUnicos).length;
     const velocidadeMedia = minutosAno > 0 ? Math.round((paginasViaSessoes / (minutosAno / 60)) * 10) / 10 : 0;
 
-    const livrosRaw = await todos('livros', 'status,data_termino,genero,autor');
+    const livrosRaw = await todos('livros', 'titulo,status,data_termino,genero,subgenero,autor,editora,numero_paginas,obra,volume_numero,volume_total');
     let livrosFinalizadosAno = 0; const generosCont = {}, autoresCont = {};
-    livrosRaw.forEach((l) => {
-      if (l.status !== 'Finalizado') return;
-      const dataTermino = l.data_termino ? parseDataLocal(l.data_termino) : null;
-      if (!(dataTermino && !isNaN(dataTermino.getTime()) && dataTermino.getFullYear() === ano)) return;
+    _concluidosColapsados(livrosRaw).forEach((l) => {
+      if (!(l.dataTermino && l.dataTermino.getFullYear() === ano)) return;
       livrosFinalizadosAno++;
       const genero = (l.genero || '').toString().trim();
       const autor = (l.autor || '').toString().trim();
@@ -956,13 +1070,8 @@ const API = (() => {
     // Mensal/semanal/diária sempre calculadas a partir da meta anual de páginas
     Object.assign(meta, _derivarMetasPaginas(meta.metaPaginas, anoAtual));
 
-    const livrosData = await todos('livros', 'status,data_termino');
-    let livrosFinalizadosAno = 0;
-    livrosData.forEach((l) => {
-      const dataTermino = l.data_termino ? parseDataLocal(l.data_termino) : null;
-      const terminouEsteAno = (dataTermino && !isNaN(dataTermino.getTime()) && dataTermino.getFullYear() === anoAtual);
-      if (l.status === 'Finalizado' && (terminouEsteAno || !dataTermino)) livrosFinalizadosAno++;
-    });
+    const livrosData = await todos('livros', 'titulo,status,data_termino,obra,volume_numero,volume_total');
+    const livrosFinalizadosAno = _contarConcluidos(livrosData, anoAtual);
     const paginasLidasAno = await _paginasLidasNoAno(anoAtual);
 
     const inicioMes = new Date(anoAtual, mesAtual, 1);
@@ -1017,7 +1126,6 @@ const API = (() => {
       if (l.favorito) temFavorito = true;
 
       if (status === 'Finalizado') {
-        livrosFinalizados++;
         totalPaginasLidas += Math.max(pagLidas, numPag);
         if (numPag > 1000) livrosComMais1000++;
         if (numPag > 500) livrosComMais500++;
@@ -1051,12 +1159,8 @@ const API = (() => {
     const metaLivros = metaRow ? Number(metaRow.meta_livros) || 0 : 0;
     const metaPaginas = metaRow ? Number(metaRow.meta_paginas) || 0 : 0;
 
-    let livrosFinalizadosAno = 0;
-    livros.forEach((l) => {
-      const dataTerminoL = l.data_termino ? parseDataLocal(l.data_termino) : null;
-      const terminouEsteAno = (dataTerminoL && !isNaN(dataTerminoL.getTime()) && dataTerminoL.getFullYear() === anoAtual);
-      if (l.status === 'Finalizado' && (terminouEsteAno || !dataTerminoL)) livrosFinalizadosAno++;
-    });
+    livrosFinalizados = _contarConcluidos(livros, null);
+    const livrosFinalizadosAno = _contarConcluidos(livros, anoAtual);
     const paginasLidasAno = await _paginasLidasNoAno(anoAtual);
 
     const conquistasPossiveis = [

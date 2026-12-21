@@ -186,8 +186,33 @@ const Estatisticas = (() => {
     preencherTopAutores(dados.topAutores);
     preencherTopEditoras(dados.topEditoras);
     preencherTopDiasLeitura(dados.topDiasLeitura);
+    preencherObrasColecoes(dados);
 
     console.log('✅ Módulo Estatísticas pronto (ano ' + anoSelecionado + ').');
+  }
+
+
+  function preencherObrasColecoes(dados) {
+    const card = document.getElementById('card-obras-colecoes');
+    const cont = document.getElementById('obras-colecoes-container');
+    if (!card || !cont) return;
+    const obras = dados.obras || [];
+    const colecoes = dados.colecoes || [];
+    if (!obras.length && !colecoes.length) { card.style.display = 'none'; return; }
+    card.style.display = '';
+    let html = '';
+    obras.forEach(o => {
+      const pct = o.paginas > 0 ? Math.round((o.paginasLidas / o.paginas) * 100) : 0;
+      html += `<div class="mb-3"><div class="d-flex justify-content-between flex-wrap"><strong>${Util.escapeHTML(o.nome)}</strong>` +
+        `<span class="text-muted">${o.finalizados} de ${o.total} volumes finalizados · ${o.paginasLidas} de ${o.paginas} páginas (${pct}%)</span></div>` +
+        `<div class="d-flex gap-2 flex-wrap mt-2">${o.volumes.map(v => `<div class="text-center" style="width:56px">${v.urlCapa ? `<img src="${v.urlCapa}" alt="Capa do volume ${v.numero}" class="img-fluid rounded shadow-sm" loading="lazy">` : '<i class="fas fa-book fa-2x text-muted"></i>'}<div class="small text-muted">vol. ${v.numero}<br>${Util.escapeHTML(v.status || '')}</div></div>`).join('')}</div>` +
+        `<small class="text-muted">Conta como 1 livro lido só quando todos os volumes forem finalizados.</small></div>`;
+    });
+    colecoes.forEach(c => {
+      html += `<div class="d-flex justify-content-between flex-wrap mb-2"><span><strong>${Util.escapeHTML(c.nome)}</strong> <span class="badge bg-info text-dark">coleção</span></span>` +
+        `<span class="text-muted">${c.lidos} de ${c.total} lidos${c.lendo ? ' · ' + c.lendo + ' lendo' : ''} · ${c.paginasLidas} de ${c.paginas} páginas</span></div>`;
+    });
+    cont.innerHTML = html;
   }
 
   function prepararContainers() {
