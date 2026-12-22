@@ -588,6 +588,84 @@
                   </div>
                 </div>
               </div>
+            <!-- Catalogação: obra · edição · exemplar -->
+            <div class="col-12">
+              <div class="card mb-3">
+                <div class="card-header fw-bold">Catalogação <span class="fw-normal text-muted">(obra · edição · exemplar — tudo opcional)</span></div>
+                <div class="card-body">
+                  <div class="row g-2">
+                    <div class="col-md-6">
+                      <label for="cat-titulo-original" class="form-label">Título original</label>
+                      <input type="text" id="cat-titulo-original" class="form-control" placeholder="Ex.: Moby-Dick; or, The Whale">
+                    </div>
+                    <div class="col-md-3">
+                      <label for="cat-ano-primeira" class="form-label">Ano da 1ª publicação</label>
+                      <input type="number" id="cat-ano-primeira" class="form-control" placeholder="Ex.: 1851">
+                    </div>
+                    <div class="col-md-3">
+                      <label for="cat-idioma-original" class="form-label">Idioma original</label>
+                      <input type="text" id="cat-idioma-original" class="form-control" placeholder="Ex.: Inglês">
+                    </div>
+                    <div class="col-md-3">
+                      <label for="cat-isbn" class="form-label">ISBN desta edição</label>
+                      <input type="text" id="cat-isbn" class="form-control" placeholder="978-...">
+                    </div>
+                    <div class="col-md-3">
+                      <label for="cat-tradutor" class="form-label">Tradutor(a)</label>
+                      <input type="text" id="cat-tradutor" class="form-control">
+                    </div>
+                    <div class="col-md-3">
+                      <label for="cat-ilustrador" class="form-label">Ilustrador(a)</label>
+                      <input type="text" id="cat-ilustrador" class="form-control">
+                    </div>
+                    <div class="col-md-3">
+                      <label for="cat-organizador" class="form-label">Organizador(a)</label>
+                      <input type="text" id="cat-organizador" class="form-control">
+                    </div>
+                    <div class="col-12">
+                      <label for="cat-coautores" class="form-label">Coautores e outras funções</label>
+                      <input type="text" id="cat-coautores" class="form-control" placeholder="Ex.: Fulano (coautor); Beltrana (prefácio)">
+                      <small class="text-muted">Separe por ponto e vírgula, com a função entre parênteses.</small>
+                    </div>
+                    <div class="col-md-3">
+                      <label for="cat-origem" class="form-label">Origem do exemplar</label>
+                      <select id="cat-origem" class="form-select">
+                        <option value="">Não informado</option>
+                        <option value="compra">Compra</option>
+                        <option value="presente">Presente</option>
+                        <option value="sebo">Sebo</option>
+                        <option value="empréstimo">Empréstimo</option>
+                        <option value="biblioteca">Biblioteca</option>
+                        <option value="outro">Outro</option>
+                      </select>
+                    </div>
+                    <div class="col-md-3">
+                      <label for="cat-origem-de-quem" class="form-label">De quem / onde veio</label>
+                      <input type="text" id="cat-origem-de-quem" class="form-control" placeholder="Ex.: presente da Julia">
+                    </div>
+                    <div class="col-md-3">
+                      <label for="cat-data-aquisicao" class="form-label">Data de aquisição</label>
+                      <input type="date" id="cat-data-aquisicao" class="form-control">
+                    </div>
+                    <div class="col-md-3">
+                      <label for="cat-conservacao" class="form-label">Conservação</label>
+                      <select id="cat-conservacao" class="form-select">
+                        <option value="">Não informado</option>
+                        <option value="novo">Novo</option>
+                        <option value="bom">Bom</option>
+                        <option value="regular">Regular</option>
+                        <option value="danificado">Danificado</option>
+                        <option value="em restauração">Em restauração</option>
+                      </select>
+                    </div>
+                    <div class="col-12">
+                      <label for="cat-localizacao" class="form-label">Localização</label>
+                      <input type="text" id="cat-localizacao" class="form-control" placeholder="Ex.: estante da sala, prateleira 2">
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
             <!-- Coluna direita -->
             <div class="col-md-6">
               <div class="card mb-3">

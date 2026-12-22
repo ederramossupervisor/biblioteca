@@ -312,10 +312,12 @@ const Biblioteca = (() => {
             <button class="btn btn-outline-danger btn-excluir-livro" data-id="${livro.ID}">Excluir</button>
           </div>
         </div>
-      </div>`;
+      </div>
+      <div id="painel-catalogacao"><div class="text-muted small mt-3">Carregando catalogação…</div></div>`;
 
     const modal = new bootstrap.Modal(document.getElementById('livro-modal'));
     modal.show();
+    carregarPainelCatalogacao(livro);
 
     // Eventos das estrelas no modal
     document.querySelectorAll('#modal-conteudo .estrela-editavel').forEach(estrela => {
@@ -363,6 +365,251 @@ const Biblioteca = (() => {
       }
     });
   }
+  // ========== PAINEL OBRA · EDIÇÃO · EXEMPLAR · LEITURA (Etapa 1) ==========
+  const escCat = (v) => Util.escapeHTML(v === null || v === undefined ? '' : String(v));
+  function linhaCat(rotulo, valor) {
+    return (valor === null || valor === undefined || valor === '')
+      ? '' : `<div><strong>${rotulo}:</strong> ${escCat(valor)}</div>`;
+  }
+  function coautoresTexto(coautores) {
+    if (!Array.isArray(coautores) || !coautores.length) return '';
+    return coautores.map(c => c.funcao ? `${c.nome} (${c.funcao})` : c.nome).join('; ');
+  }
+  function opcoesOrigem(atual) {
+    return ['', 'compra', 'presente', 'sebo', 'empréstimo', 'biblioteca', 'outro']
+      .map(o => `<option value="${o}"${o === (atual || '') ? ' selected' : ''}>${o || 'Não informado'}</option>`).join('');
+  }
+  function opcoesConservacao(atual) {
+    return ['', 'novo', 'bom', 'regular', 'danificado', 'em restauração']
+      .map(o => `<option value="${o}"${o === (atual || '') ? ' selected' : ''}>${o || 'Não informado'}</option>`).join('');
+  }
+  function camposExemplar(x) {
+    x = x || {};
+    return `
+      <div class="row g-2">
+        <div class="col-6"><label class="form-label small">Origem</label>
+          <select class="form-select form-select-sm mc-origem">${opcoesOrigem(x.origem)}</select></div>
+        <div class="col-6"><label class="form-label small">De quem / onde veio</label>
+          <input class="form-control form-control-sm mc-origem-de-quem" value="${escCat(x.origem_de_quem)}"></div>
+        <div class="col-6"><label class="form-label small">Data de aquisição</label>
+          <input type="date" class="form-control form-control-sm mc-data-aquisicao" value="${escCat(x.data_aquisicao)}"></div>
+        <div class="col-6"><label class="form-label small">Conservação</label>
+          <select class="form-select form-select-sm mc-conservacao">${opcoesConservacao(x.conservacao)}</select></div>
+        <div class="col-12"><label class="form-label small">Localização</label>
+          <input class="form-control form-control-sm mc-localizacao" value="${escCat(x.localizacao)}" placeholder="Ex.: estante da sala, prateleira 2"></div>
+        <div class="col-6"><label class="form-label small">Preço (R$)</label>
+          <input type="number" step="0.01" min="0" class="form-control form-control-sm mc-preco" value="${escCat(x.preco)}"></div>
+        <div class="col-6"><label class="form-label small">Local de compra</label>
+          <input class="form-control form-control-sm mc-local-compra" value="${escCat(x.local_compra)}"></div>
+        <div class="col-12"><label class="form-label small">Observações do exemplar</label>
+          <input class="form-control form-control-sm mc-observacoes" value="${escCat(x.observacoes)}"></div>
+      </div>`;
+  }
+  function lerCamposExemplar(raiz) {
+    const v = (sel) => { const el = raiz.querySelector(sel); return el ? el.value : ''; };
+    return {
+      origem: v('.mc-origem'), origemDeQuem: v('.mc-origem-de-quem'),
+      dataAquisicao: v('.mc-data-aquisicao'), conservacao: v('.mc-conservacao'),
+      localizacao: v('.mc-localizacao'), preco: v('.mc-preco'),
+      localCompra: v('.mc-local-compra'), observacoes: v('.mc-observacoes')
+    };
+  }
+  function renderCatalogacao(livro, cat) {
+    const obra = cat.obra || {};
+    const edicoes = cat.edicoes || [];
+    const exemplares = cat.exemplares || [];
+    const leituras = cat.leituras || [];
+    const emprestimos = cat.emprestimosAtivos || [];
+    const rotuloEdicao = (e) => [e.editora, e.ano, e.edicao].filter(Boolean).join(' · ') || 'Edição sem dados';
+    const emprestadoHtml = emprestimos.length
+      ? `<div class="alert alert-warning py-2 small mb-2"><i class="fas fa-hand-holding me-1"></i><strong>Emprestado</strong> para ${escCat(emprestimos[0].para_quem || '?')} desde ${formatarData(emprestimos[0].data_emprestimo)}${emprestimos[0].previsao_devolucao ? ' · previsão de devolução ' + formatarData(emprestimos[0].previsao_devolucao) : ''}.</div>`
+      : '';
+    return `
+    <div class="card mt-3" id="card-catalogacao">
+      <div class="card-header fw-bold">Obra · Edição · Exemplar · Leitura</div>
+      <div class="card-body small">
+        ${emprestadoHtml}
+        <h6 class="fw-bold">Obra</h6>
+        ${linhaCat('Título original', obra.titulo_original)}
+        ${linhaCat('1ª publicação', obra.ano_primeira_publicacao)}
+        ${linhaCat('Idioma original', obra.idioma_original)}
+        ${linhaCat('Gênero', [obra.genero, obra.subgenero].filter(Boolean).join(' / '))}
+        ${linhaCat('Nacionalidade do autor', obra.nacionalidade_autor)}
+        ${obra.classico ? '<div><span class="badge bg-secondary">Clássico</span></div>' : ''}
+        ${(!obra.titulo_original && !obra.ano_primeira_publicacao && !obra.idioma_original)
+          ? '<div class="text-muted">Identidade da obra ainda não catalogada — preencha em Editar › Catalogação.</div>' : ''}
+
+        <h6 class="fw-bold mt-3">Edições (${edicoes.length})</h6>
+        ${edicoes.map(e => `
+          <div class="border rounded p-2 mb-2">
+            <div><strong>${escCat(rotuloEdicao(e))}</strong>
+              ${e.livro_id === livro.ID ? '<span class="badge bg-primary ms-1">desta ficha</span>' : ''}</div>
+            ${linhaCat('ISBN', e.isbn)}${linhaCat('Idioma', e.idioma)}
+            ${linhaCat('Tradutor(a)', e.tradutor)}${linhaCat('Ilustrador(a)', e.ilustrador)}
+            ${linhaCat('Organizador(a)', e.organizador)}
+            ${linhaCat('Coautores/funções', coautoresTexto(e.coautores))}
+            ${linhaCat('Páginas', e.numero_paginas)}${linhaCat('Formato', e.formato)}
+          </div>`).join('')}
+        <details class="mb-2"><summary class="text-primary" style="cursor:pointer">Adicionar outra edição desta obra</summary>
+          <div class="border rounded p-2 mt-2" id="mc-nova-edicao">
+            <div class="row g-2">
+              <div class="col-6"><label class="form-label small">Editora</label><input class="form-control form-control-sm mc-ed-editora"></div>
+              <div class="col-3"><label class="form-label small">Ano</label><input class="form-control form-control-sm mc-ed-ano"></div>
+              <div class="col-3"><label class="form-label small">Edição</label><input class="form-control form-control-sm mc-ed-edicao"></div>
+              <div class="col-6"><label class="form-label small">ISBN</label><input class="form-control form-control-sm mc-ed-isbn"></div>
+              <div class="col-6"><label class="form-label small">Idioma</label><input class="form-control form-control-sm mc-ed-idioma"></div>
+              <div class="col-6"><label class="form-label small">Tradutor(a)</label><input class="form-control form-control-sm mc-ed-tradutor"></div>
+              <div class="col-6"><label class="form-label small">Ilustrador(a)</label><input class="form-control form-control-sm mc-ed-ilustrador"></div>
+              <div class="col-6"><label class="form-label small">Organizador(a)</label><input class="form-control form-control-sm mc-ed-organizador"></div>
+              <div class="col-6"><label class="form-label small">Coautores/funções</label><input class="form-control form-control-sm mc-ed-coautores" placeholder="Nome (função); ..."></div>
+              <div class="col-6"><label class="form-label small">Páginas</label><input type="number" min="0" class="form-control form-control-sm mc-ed-paginas"></div>
+              <div class="col-6"><label class="form-label small">Formato</label>
+                <select class="form-select form-select-sm mc-ed-formato">
+                  <option value="">Não informado</option><option>Físico</option><option>Kindle</option><option>PDF</option><option>Audiobook</option>
+                </select></div>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-primary mt-2" id="mc-btn-add-edicao">Salvar edição</button>
+          </div>
+        </details>
+
+        <h6 class="fw-bold mt-3">Exemplares (${exemplares.length})</h6>
+        ${exemplares.map(x => {
+          const ed = edicoes.find(e => e.id === x.edicao_id);
+          return `
+          <div class="border rounded p-2 mb-2 mc-exemplar" data-exemplar-id="${x.id}">
+            <div><strong>Exemplar</strong> <span class="text-muted">(${escCat(ed ? rotuloEdicao(ed) : 'edição')})</span>
+              ${x.livro_id === livro.ID ? '<span class="badge bg-primary ms-1">desta ficha</span>' : ''}
+              ${x.livro_id === livro.ID && emprestimos.length ? '<span class="badge bg-warning text-dark ms-1">emprestado</span>' : ''}</div>
+            ${linhaCat('Origem', x.origem)}${linhaCat('De quem / onde veio', x.origem_de_quem)}
+            ${linhaCat('Aquisição', x.data_aquisicao ? formatarData(x.data_aquisicao) : '')}
+            ${linhaCat('Localização', x.localizacao)}${linhaCat('Conservação', x.conservacao)}
+            ${linhaCat('Preço', x.preco != null && x.preco !== '' ? 'R$ ' + Number(x.preco).toFixed(2).replace('.', ',') : '')}
+            ${linhaCat('Local de compra', x.local_compra)}${linhaCat('Observações', x.observacoes)}
+            ${(!x.origem && !x.localizacao && !x.conservacao) ? '<div class="text-muted">Procedência/localização ainda não registradas.</div>' : ''}
+            <button type="button" class="btn btn-sm btn-outline-secondary mt-2 mc-btn-editar-exemplar">Editar procedência/localização</button>
+            <div class="mc-form-exemplar d-none mt-2">${camposExemplar(x)}
+              <button type="button" class="btn btn-sm btn-primary mt-2 mc-btn-salvar-exemplar">Salvar exemplar</button>
+            </div>
+          </div>`;
+        }).join('')}
+        <details class="mb-2"><summary class="text-primary" style="cursor:pointer">Adicionar outro exemplar</summary>
+          <div class="border rounded p-2 mt-2" id="mc-novo-exemplar">
+            <label class="form-label small">De qual edição?</label>
+            <select class="form-select form-select-sm mb-2 mc-ex-edicao">
+              ${edicoes.map(e => `<option value="${e.id}">${escCat(rotuloEdicao(e))}</option>`).join('')}
+            </select>
+            ${camposExemplar({})}
+            <button type="button" class="btn btn-sm btn-outline-primary mt-2" id="mc-btn-add-exemplar">Salvar exemplar</button>
+          </div>
+        </details>
+
+        <h6 class="fw-bold mt-3">Leituras (${leituras.length})</h6>
+        ${leituras.map(l => `
+          <div class="border rounded p-2 mb-2">
+            <div><strong>Ciclo ${escCat(l.ciclo_numero)}</strong> — ${escCat(l.status || '')}
+              ${l.livro_id === livro.ID ? '<span class="badge bg-primary ms-1">desta ficha</span>' : ''}</div>
+            ${linhaCat('Início', l.data_inicio ? formatarData(l.data_inicio) : '')}
+            ${linhaCat('Término', l.data_termino ? formatarData(l.data_termino) : '')}
+            ${linhaCat('Páginas lidas', l.paginas_lidas)}
+            ${linhaCat('Nota', l.nota)}${linhaCat('Avaliação', l.avaliacao)}
+          </div>`).join('')}
+        <details><summary class="text-primary" style="cursor:pointer">Adicionar outra leitura (novo ciclo)</summary>
+          <div class="border rounded p-2 mt-2" id="mc-nova-leitura">
+            <div class="row g-2">
+              <div class="col-6"><label class="form-label small">Status</label>
+                <select class="form-select form-select-sm mc-le-status">
+                  <option>Quero ler</option><option>Lendo</option><option>Finalizado</option><option>Abandonado</option><option>Relendo</option>
+                </select></div>
+              <div class="col-6"><label class="form-label small">Páginas lidas</label>
+                <input type="number" min="0" class="form-control form-control-sm mc-le-paginas" value="0"></div>
+              <div class="col-6"><label class="form-label small">Início</label>
+                <input type="date" class="form-control form-control-sm mc-le-inicio"></div>
+              <div class="col-6"><label class="form-label small">Término</label>
+                <input type="date" class="form-control form-control-sm mc-le-termino"></div>
+              <div class="col-6"><label class="form-label small">Nota (0–5)</label>
+                <input type="number" min="0" max="5" step="0.5" class="form-control form-control-sm mc-le-nota"></div>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-primary mt-2" id="mc-btn-add-leitura">Salvar leitura</button>
+          </div>
+        </details>
+      </div>
+    </div>`;
+  }
+  async function carregarPainelCatalogacao(livro) {
+    const painel = document.getElementById('painel-catalogacao');
+    if (!painel) return;
+    painel.dataset.livroId = livro.ID;
+    try {
+      const cat = await API.enviar({ acao: 'catalogacaoDoLivro', livroID: livro.ID });
+      const atual = document.getElementById('painel-catalogacao');
+      if (!atual || atual.dataset.livroId !== livro.ID) return;
+      if (!cat || cat.erro) throw new Error((cat && cat.erro) || 'sem resposta');
+      atual.innerHTML = renderCatalogacao(livro, cat);
+      ligarEventosCatalogacao(livro);
+    } catch (e) {
+      const atual = document.getElementById('painel-catalogacao');
+      if (atual && atual.dataset.livroId === livro.ID) {
+        atual.innerHTML = `<div class="alert alert-secondary small mt-3">Catalogação indisponível agora (${escCat(e.message)}).</div>`;
+      }
+    }
+  }
+  function ligarEventosCatalogacao(livro) {
+    const painel = document.getElementById('painel-catalogacao');
+    if (!painel) return;
+    const recarregar = async (msg) => { Util.toast(msg, 'success'); await carregarPainelCatalogacao(livro); };
+    const falhar = (e) => Util.toast('Erro: ' + (e.message || e), 'danger');
+    const v = (raiz, sel) => { const el = raiz.querySelector(sel); return el ? el.value : ''; };
+
+    painel.querySelector('#mc-btn-add-edicao')?.addEventListener('click', async () => {
+      const raiz = painel.querySelector('#mc-nova-edicao');
+      try {
+        const r = await API.enviar({ acao: 'adicionarEdicao', livroID: livro.ID, edicao: {
+          editora: v(raiz, '.mc-ed-editora'), ano: v(raiz, '.mc-ed-ano'), edicao: v(raiz, '.mc-ed-edicao'),
+          isbn: v(raiz, '.mc-ed-isbn'), idioma: v(raiz, '.mc-ed-idioma'), tradutor: v(raiz, '.mc-ed-tradutor'),
+          ilustrador: v(raiz, '.mc-ed-ilustrador'), organizador: v(raiz, '.mc-ed-organizador'),
+          coautores: v(raiz, '.mc-ed-coautores'), numeroPaginas: v(raiz, '.mc-ed-paginas'),
+          formato: v(raiz, '.mc-ed-formato')
+        }});
+        if (r && r.erro) throw new Error(r.erro);
+        await recarregar('Edição adicionada!');
+      } catch (e) { falhar(e); }
+    });
+    painel.querySelector('#mc-btn-add-exemplar')?.addEventListener('click', async () => {
+      const raiz = painel.querySelector('#mc-novo-exemplar');
+      try {
+        const r = await API.enviar({ acao: 'adicionarExemplar', livroID: livro.ID,
+          exemplar: { edicaoID: v(raiz, '.mc-ex-edicao'), ...lerCamposExemplar(raiz) } });
+        if (r && r.erro) throw new Error(r.erro);
+        await recarregar('Exemplar adicionado!');
+      } catch (e) { falhar(e); }
+    });
+    painel.querySelector('#mc-btn-add-leitura')?.addEventListener('click', async () => {
+      const raiz = painel.querySelector('#mc-nova-leitura');
+      try {
+        const r = await API.enviar({ acao: 'adicionarLeitura', livroID: livro.ID, leitura: {
+          status: v(raiz, '.mc-le-status'), paginasLidas: v(raiz, '.mc-le-paginas'),
+          dataInicio: v(raiz, '.mc-le-inicio'), dataTermino: v(raiz, '.mc-le-termino'),
+          nota: v(raiz, '.mc-le-nota')
+        }});
+        if (r && r.erro) throw new Error(r.erro);
+        await recarregar('Leitura adicionada!');
+      } catch (e) { falhar(e); }
+    });
+    painel.querySelectorAll('.mc-exemplar').forEach(bloco => {
+      bloco.querySelector('.mc-btn-editar-exemplar')?.addEventListener('click', () => {
+        bloco.querySelector('.mc-form-exemplar')?.classList.toggle('d-none');
+      });
+      bloco.querySelector('.mc-btn-salvar-exemplar')?.addEventListener('click', async () => {
+        try {
+          const r = await API.enviar({ acao: 'atualizarExemplar', id: bloco.dataset.exemplarId,
+            exemplar: lerCamposExemplar(bloco) });
+          if (r && r.erro) throw new Error(r.erro);
+          await recarregar('Exemplar atualizado!');
+        } catch (e) { falhar(e); }
+      });
+    });
+  }
+
   function getStatusBadgeClass(status) {
     const normalized = (status || '').toLowerCase().trim();
     const map = {

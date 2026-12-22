@@ -5,6 +5,9 @@ const Livros = (() => {
   const loadCoverBtn = document.getElementById('load-cover-btn');
 
   let editandoLivroID = null;
+  // Só envia a catalogação na edição se ela foi carregada do banco; senão
+  // os campos em branco apagariam procedência já registrada no painel.
+  let catalogacaoCarregada = false;
   let notaSelecionada = 0; // valor da nota em estrelas (0 a 5)
 
   function init() {
@@ -125,6 +128,43 @@ const Livros = (() => {
     document.getElementById('colecaoTotal').value = livro.ColecaoTotal || '';
     document.getElementById('data-inicio').value = livro.DataInício || '';
     document.getElementById('data-termino').value = livro.DataTérmino || '';
+    document.getElementById('cat-isbn').value = livro.ISBN || '';
+    ['cat-titulo-original','cat-ano-primeira','cat-idioma-original','cat-tradutor',
+     'cat-ilustrador','cat-organizador','cat-coautores','cat-origem',
+     'cat-origem-de-quem','cat-data-aquisicao','cat-localizacao','cat-conservacao']
+      .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+    catalogacaoCarregada = false;
+  }
+
+  function formatarCoautores(coautores) {
+    if (!Array.isArray(coautores)) return '';
+    return coautores.map(c => c.funcao ? `${c.nome} (${c.funcao})` : c.nome).join('; ');
+  }
+  async function carregarCatalogacao(livroID) {
+    try {
+      const cat = await API.enviar({ acao: 'catalogacaoDoLivro', livroID });
+      if (!cat || cat.erro || editandoLivroID !== livroID) return;
+      const obra = cat.obra || {};
+      const edicao = (cat.edicoes || []).find(e => e.livro_id === livroID) || (cat.edicoes || [])[0] || {};
+      const exemplar = (cat.exemplares || []).find(x => x.livro_id === livroID) || (cat.exemplares || [])[0] || {};
+      const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+      set('cat-titulo-original', obra.titulo_original);
+      set('cat-ano-primeira', obra.ano_primeira_publicacao);
+      set('cat-idioma-original', obra.idioma_original);
+      if (edicao.isbn) set('cat-isbn', edicao.isbn);
+      set('cat-tradutor', edicao.tradutor);
+      set('cat-ilustrador', edicao.ilustrador);
+      set('cat-organizador', edicao.organizador);
+      set('cat-coautores', formatarCoautores(edicao.coautores));
+      set('cat-origem', exemplar.origem);
+      set('cat-origem-de-quem', exemplar.origem_de_quem);
+      set('cat-data-aquisicao', exemplar.data_aquisicao);
+      set('cat-localizacao', exemplar.localizacao);
+      set('cat-conservacao', exemplar.conservacao);
+      catalogacaoCarregada = true;
+    } catch (e) {
+      console.warn('Catalogação não carregada (campos preservados ao salvar):', e);
+    }
   }
 
   function mostrarCapa(url) {
@@ -189,8 +229,25 @@ const Livros = (() => {
       volumeTotal: document.getElementById('volumeTotal').value,
       colecao: canonicalizarColecao(document.getElementById('colecao').value),
       colecaoNumero: document.getElementById('colecaoNumero').value,
-      colecaoTotal: document.getElementById('colecaoTotal').value
+      colecaoTotal: document.getElementById('colecaoTotal').value,
+      isbn: document.getElementById('cat-isbn').value
     };
+    if (!editandoLivroID || catalogacaoCarregada) {
+      book.catalogacao = {
+        tituloOriginal: document.getElementById('cat-titulo-original').value,
+        anoPrimeiraPublicacao: document.getElementById('cat-ano-primeira').value,
+        idiomaOriginal: document.getElementById('cat-idioma-original').value,
+        tradutor: document.getElementById('cat-tradutor').value,
+        ilustrador: document.getElementById('cat-ilustrador').value,
+        organizador: document.getElementById('cat-organizador').value,
+        coautores: document.getElementById('cat-coautores').value,
+        origem: document.getElementById('cat-origem').value,
+        origemDeQuem: document.getElementById('cat-origem-de-quem').value,
+        dataAquisicao: document.getElementById('cat-data-aquisicao').value,
+        localizacao: document.getElementById('cat-localizacao').value,
+        conservacao: document.getElementById('cat-conservacao').value
+      };
+    }
 
     const btnSubmit = form.querySelector('button[type="submit"]');
     btnSubmit.disabled = true;
@@ -207,6 +264,9 @@ const Livros = (() => {
 
       if (resposta && resposta.status === 'ok') {
         Util.toast(isEdicao ? 'Livro atualizado!' : 'Livro adicionado!', 'success');
+        if (resposta.avisoCatalogacao) {
+          Util.toast('Livro salvo, mas a catalogação não sincronizou: ' + resposta.avisoCatalogacao, 'warning');
+        }
         limparFormulario();
         cancelarEdicao();
         if (isEdicao) voltarParaBiblioteca();
@@ -224,6 +284,7 @@ const Livros = (() => {
   }
 
   function limparFormulario() {
+    catalogacaoCarregada = false;
     form.reset();
     form.classList.remove('was-validated');
     coverPreview.innerHTML = '<span class="text-muted">Pré-visualização</span>';
@@ -265,6 +326,7 @@ const Livros = (() => {
     }
     preencherFormularioCompleto(livro);
     editandoLivroID = livro.ID;
+    carregarCatalogacao(livro.ID);
     const btnSubmit = formEl.querySelector('button[type="submit"]');
     if (btnSubmit) btnSubmit.innerHTML = '<i class="fas fa-save me-1"></i> Atualizar Livro';
     const cancelBtn = document.getElementById('cancel-edit-btn');

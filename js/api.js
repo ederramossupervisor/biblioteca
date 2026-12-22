@@ -279,7 +279,16 @@ const API = (() => {
     row.paginas_lidas = (row.paginas_anos_anteriores || 0) + (row.paginas_extra || 0);
     const { data, error } = await sb.from('livros').insert(row).select('id').single();
     if (error) throw new Error(error.message);
-    return { status: 'ok', id: data.id };
+    // Camadas obra/edição/exemplar/leitura (Etapa 1). Se a sincronização
+    // falhar, o livro já existe: não reportar erro (evita duplicar ao
+    // tentar de novo); as camadas são criadas ao abrir a catalogação.
+    try {
+      await _sincronizarCatalogacao(data.id, book);
+      return { status: 'ok', id: data.id };
+    } catch (e) {
+      console.warn('Catalogação não sincronizada ao adicionar:', e);
+      return { status: 'ok', id: data.id, avisoCatalogacao: e.message };
+    }
   }
   async function listarLivros() { return (await todos('livros')).map(mapLivroResumo); }
   async function listarLivrosCompleto() { return (await todos('livros')).map(mapLivroFull); }
@@ -354,12 +363,230 @@ const API = (() => {
     const { error } = await sb.from('livros').update(row).eq('id', id);
     if (error) throw new Error(error.message);
     await _recalcularProgressoLivro(id, { preservarPaginasLegadas });
-    return { status: 'ok' };
+    try {
+      await _sincronizarCatalogacao(id, novosDados);
+      return { status: 'ok' };
+    } catch (e) {
+      console.warn('Catalogação não sincronizada ao atualizar:', e);
+      return { status: 'ok', avisoCatalogacao: e.message };
+    }
   }
   async function excluirLivro(id) {
+    // FKs em cascata apagam obra/edições/exemplares/leituras ligados.
     const { error } = await sb.from('livros').delete().eq('id', id);
     if (error) throw new Error(error.message);
     return { status: 'ok' };
+  }
+
+  // ========== CATALOGAÇÃO: OBRA · EDIÇÃO · EXEMPLAR · LEITURA (Etapa 1) ==========
+  // `livros` segue como projeção de compatibilidade; estas camadas guardam
+  // a identidade bibliográfica completa e a procedência do exemplar.
+  // Campos de catalogação só são sobrescritos quando vêm em
+  // `book.catalogacao` (edição parcial, ex.: nota pelas estrelas, preserva).
+  function _parseCoautores(valor) {
+    if (Array.isArray(valor)) {
+      return valor.filter(c => c && (c.nome || '').toString().trim())
+        .map(c => ({ nome: String(c.nome).trim(), funcao: String(c.funcao || '').trim() }));
+    }
+    return String(valor || '').split(/[;\n]/).map(s => s.trim()).filter(Boolean).map(parte => {
+      const m = parte.match(/^(.*?)\s*\(([^)]*)\)\s*$/) || parte.match(/^(.*?)\s+[—–]\s+(.*)$/);
+      return m ? { nome: m[1].trim(), funcao: m[2].trim() } : { nome: parte, funcao: '' };
+    });
+  }
+  async function _inserirOuBuscar(tabela, row, colunaBusca, valorBusca) {
+    const { data, error } = await sb.from(tabela).insert(row).select('*').single();
+    if (!error) return data;
+    // Corrida/duplicidade do registro primário: busca o que já existe.
+    const { data: existente } = await sb.from(tabela).select('*').eq(colunaBusca, valorBusca).maybeSingle();
+    if (existente) return existente;
+    throw new Error(error.message);
+  }
+  async function _garantirCamadas(livro) {
+    let { data: obra } = await sb.from('obras').select('*').eq('livro_origem_id', livro.id).maybeSingle();
+    if (!obra) {
+      obra = await _inserirOuBuscar('obras', {
+        livro_origem_id: livro.id, titulo: livro.titulo, subtitulo: livro.subtitulo,
+        autor: livro.autor, genero: livro.genero, subgenero: livro.subgenero,
+        nacionalidade_autor: livro.nacionalidade_autor, classico: !!livro.classico
+      }, 'livro_origem_id', livro.id);
+    }
+    let { data: edicao } = await sb.from('edicoes').select('*').eq('livro_id', livro.id).maybeSingle();
+    if (!edicao) {
+      edicao = await _inserirOuBuscar('edicoes', {
+        obra_id: obra.id, livro_id: livro.id, editora: livro.editora, ano: livro.ano,
+        edicao: livro.edicao, isbn: livro.isbn, idioma: livro.idioma,
+        numero_paginas: livro.numero_paginas, formato: livro.formato,
+        url_capa: livro.url_capa, imagem_capa: livro.imagem_capa
+      }, 'livro_id', livro.id);
+    }
+    let { data: exemplar } = await sb.from('exemplares').select('*').eq('livro_id', livro.id).maybeSingle();
+    if (!exemplar) {
+      exemplar = await _inserirOuBuscar('exemplares', {
+        edicao_id: edicao.id, livro_id: livro.id,
+        preco: livro.preco, local_compra: livro.local_compra
+      }, 'livro_id', livro.id);
+    }
+    let { data: leitura } = await sb.from('leituras').select('*').eq('livro_id', livro.id).maybeSingle();
+    if (!leitura) {
+      leitura = await _inserirOuBuscar('leituras', {
+        obra_id: obra.id, edicao_id: edicao.id, exemplar_id: exemplar.id,
+        livro_id: livro.id, ciclo_numero: 1, status: livro.status,
+        data_inicio: livro.data_inicio, data_termino: livro.data_termino,
+        nota: livro.nota, avaliacao: livro.avaliacao,
+        paginas_lidas: livro.paginas_lidas || 0
+      }, 'livro_id', livro.id);
+    }
+    return { obra, edicao, exemplar, leitura };
+  }
+  async function _sincronizarCatalogacao(livroID, book) {
+    const { data: livro, error } = await sb.from('livros').select('*').eq('id', livroID).single();
+    if (error || !livro) throw new Error(error ? error.message : 'Livro não encontrado');
+    const camadas = await _garantirCamadas(livro);
+    const cat = (book && book.catalogacao) || null;
+    const tem = (k) => !!cat && Object.prototype.hasOwnProperty.call(cat, k);
+    const agora = new Date().toISOString();
+
+    const obraPatch = {
+      titulo: livro.titulo, subtitulo: livro.subtitulo, autor: livro.autor,
+      genero: livro.genero, subgenero: livro.subgenero,
+      nacionalidade_autor: livro.nacionalidade_autor, classico: !!livro.classico,
+      updated_at: agora
+    };
+    if (tem('tituloOriginal')) obraPatch.titulo_original = cat.tituloOriginal || null;
+    if (tem('anoPrimeiraPublicacao')) obraPatch.ano_primeira_publicacao = Number(cat.anoPrimeiraPublicacao) || null;
+    if (tem('idiomaOriginal')) obraPatch.idioma_original = cat.idiomaOriginal || null;
+    let r = await sb.from('obras').update(obraPatch).eq('id', camadas.obra.id);
+    if (r.error) throw new Error(r.error.message);
+
+    const edicaoPatch = {
+      editora: livro.editora, ano: livro.ano, edicao: livro.edicao, isbn: livro.isbn,
+      idioma: livro.idioma, numero_paginas: livro.numero_paginas, formato: livro.formato,
+      url_capa: livro.url_capa, imagem_capa: livro.imagem_capa, updated_at: agora
+    };
+    if (tem('tradutor')) edicaoPatch.tradutor = cat.tradutor || null;
+    if (tem('ilustrador')) edicaoPatch.ilustrador = cat.ilustrador || null;
+    if (tem('organizador')) edicaoPatch.organizador = cat.organizador || null;
+    if (tem('coautores')) edicaoPatch.coautores = _parseCoautores(cat.coautores);
+    r = await sb.from('edicoes').update(edicaoPatch).eq('id', camadas.edicao.id);
+    if (r.error) throw new Error(r.error.message);
+
+    const exemplarPatch = { updated_at: agora };
+    // Preço/local só quando vieram no salvamento (o formulário atual não os
+    // tem; assim uma edição comum não apaga o que foi registrado no painel).
+    if (book && Object.prototype.hasOwnProperty.call(book, 'preco')) {
+      exemplarPatch.preco = (book.preco !== '' && book.preco != null) ? Number(book.preco) : null;
+    }
+    if (book && Object.prototype.hasOwnProperty.call(book, 'localCompra')) {
+      exemplarPatch.local_compra = book.localCompra || null;
+    }
+    if (tem('origem')) exemplarPatch.origem = cat.origem || null;
+    if (tem('origemDeQuem')) exemplarPatch.origem_de_quem = cat.origemDeQuem || null;
+    if (tem('dataAquisicao')) exemplarPatch.data_aquisicao = cat.dataAquisicao || null;
+    if (tem('localizacao')) exemplarPatch.localizacao = cat.localizacao || null;
+    if (tem('conservacao')) exemplarPatch.conservacao = cat.conservacao || null;
+    r = await sb.from('exemplares').update(exemplarPatch).eq('id', camadas.exemplar.id);
+    if (r.error) throw new Error(r.error.message);
+
+    r = await sb.from('leituras').update({
+      status: livro.status, data_inicio: livro.data_inicio, data_termino: livro.data_termino,
+      nota: livro.nota, avaliacao: livro.avaliacao, paginas_lidas: livro.paginas_lidas || 0,
+      updated_at: agora
+    }).eq('id', camadas.leitura.id);
+    if (r.error) throw new Error(r.error.message);
+    return camadas;
+  }
+  async function _obraDoLivro(livroID) {
+    const { data: livro, error } = await sb.from('livros').select('*').eq('id', livroID).single();
+    if (error || !livro) throw new Error(error ? error.message : 'Livro não encontrado');
+    const camadas = await _garantirCamadas(livro);
+    return { livro, ...camadas };
+  }
+  async function catalogacaoDoLivro(livroID) {
+    const { obra } = await _obraDoLivro(livroID);
+    await _sincronizarCatalogacao(livroID, {});
+    const [edicoesR, leiturasR, emprestimosR] = await Promise.all([
+      sb.from('edicoes').select('*').eq('obra_id', obra.id).order('created_at'),
+      sb.from('leituras').select('*').eq('obra_id', obra.id).order('ciclo_numero'),
+      sb.from('emprestimos').select('*').eq('livro_id', livroID).neq('status', 'Devolvido')
+    ]);
+    if (edicoesR.error) throw new Error(edicoesR.error.message);
+    if (leiturasR.error) throw new Error(leiturasR.error.message);
+    const edicoes = edicoesR.data || [];
+    let exemplares = [];
+    if (edicoes.length) {
+      const exR = await sb.from('exemplares').select('*')
+        .in('edicao_id', edicoes.map(e => e.id)).order('created_at');
+      if (exR.error) throw new Error(exR.error.message);
+      exemplares = exR.data || [];
+    }
+    return {
+      obra, edicoes, exemplares, leituras: leiturasR.data || [],
+      emprestimosAtivos: emprestimosR.data || []
+    };
+  }
+  async function adicionarEdicao(dados) {
+    const { obra } = await _obraDoLivro(dados.livroID);
+    const e = dados.edicao || {};
+    const { data, error } = await sb.from('edicoes').insert({
+      obra_id: obra.id, livro_id: null, editora: e.editora || null, ano: e.ano || null,
+      edicao: e.edicao || null, isbn: e.isbn || null, idioma: e.idioma || null,
+      tradutor: e.tradutor || null, ilustrador: e.ilustrador || null,
+      organizador: e.organizador || null, coautores: _parseCoautores(e.coautores),
+      numero_paginas: Number(e.numeroPaginas) || null, formato: e.formato || null,
+      url_capa: e.urlCapa || null
+    }).select('*').single();
+    if (error) throw new Error(error.message);
+    return { status: 'ok', edicao: data };
+  }
+  function _patchExemplar(x) {
+    const patch = {};
+    const tem = (k) => Object.prototype.hasOwnProperty.call(x || {}, k);
+    if (tem('origem')) patch.origem = x.origem || null;
+    if (tem('origemDeQuem')) patch.origem_de_quem = x.origemDeQuem || null;
+    if (tem('dataAquisicao')) patch.data_aquisicao = x.dataAquisicao || null;
+    if (tem('localizacao')) patch.localizacao = x.localizacao || null;
+    if (tem('conservacao')) patch.conservacao = x.conservacao || null;
+    if (tem('preco')) patch.preco = (x.preco !== '' && x.preco != null) ? Number(x.preco) : null;
+    if (tem('localCompra')) patch.local_compra = x.localCompra || null;
+    if (tem('observacoes')) patch.observacoes = x.observacoes || null;
+    return patch;
+  }
+  async function adicionarExemplar(dados) {
+    const { obra, edicao } = await _obraDoLivro(dados.livroID);
+    const x = dados.exemplar || {};
+    let edicaoID = edicao.id;
+    if (x.edicaoID && x.edicaoID !== edicao.id) {
+      const { data: outra } = await sb.from('edicoes').select('id,obra_id').eq('id', x.edicaoID).maybeSingle();
+      if (!outra || outra.obra_id !== obra.id) throw new Error('Edição não pertence a esta obra');
+      edicaoID = outra.id;
+    }
+    const { data, error } = await sb.from('exemplares')
+      .insert({ edicao_id: edicaoID, livro_id: null, ..._patchExemplar(x) })
+      .select('*').single();
+    if (error) throw new Error(error.message);
+    return { status: 'ok', exemplar: data };
+  }
+  async function atualizarExemplar(dados) {
+    const patch = { ..._patchExemplar(dados.exemplar || {}), updated_at: new Date().toISOString() };
+    const { data, error } = await sb.from('exemplares').update(patch).eq('id', dados.id).select('*').single();
+    if (error) throw new Error(error.message);
+    return { status: 'ok', exemplar: data };
+  }
+  async function adicionarLeitura(dados) {
+    const { obra, edicao, exemplar } = await _obraDoLivro(dados.livroID);
+    const l = dados.leitura || {};
+    const { data: existentes } = await sb.from('leituras').select('ciclo_numero').eq('obra_id', obra.id);
+    const ciclo = Math.max(0, ...(existentes || []).map(r => Number(r.ciclo_numero) || 0)) + 1;
+    const { data, error } = await sb.from('leituras').insert({
+      obra_id: obra.id, edicao_id: l.edicaoID || edicao.id,
+      exemplar_id: l.exemplarID || exemplar.id, livro_id: null, ciclo_numero: ciclo,
+      status: l.status || 'Quero ler', data_inicio: l.dataInicio || null,
+      data_termino: l.dataTermino || null,
+      nota: (l.nota !== '' && l.nota != null) ? Number(l.nota) : null,
+      avaliacao: l.avaliacao || null, paginas_lidas: Number(l.paginasLidas) || 0
+    }).select('*').single();
+    if (error) throw new Error(error.message);
+    return { status: 'ok', leitura: data };
   }
 
   // ========== SESSÕES ==========
@@ -511,6 +738,14 @@ const API = (() => {
 
     const { error: e3 } = await sb.from('livros').update(updates).eq('id', livroID);
     if (e3) throw new Error(e3.message);
+    // Leitura primária acompanha o progresso (sem quebrar a sessão se a
+    // camada ainda não existir para este livro).
+    try {
+      const leituraPatch = { paginas_lidas: novoTotal, updated_at: new Date().toISOString() };
+      if (updates.status) leituraPatch.status = updates.status;
+      if (updates.data_termino) leituraPatch.data_termino = updates.data_termino;
+      await sb.from('leituras').update(leituraPatch).eq('livro_id', livroID);
+    } catch (e) { console.warn('Leitura primária não sincronizada:', e); }
   }
 
   // ========== SEQUÊNCIA / PÁGINAS NO ANO (fonte única, usada por vários painéis) ==========
@@ -1573,13 +1808,13 @@ const API = (() => {
 
   // ========== BACKUP ==========
   async function exportarBackup() {
-    const tabelas = ['livros', 'sessoes', 'anotacoes', 'metas', 'conquistas', 'configuracoes', 'desejos', 'emprestimos', 'citacoes'];
+    const tabelas = ['livros', 'obras', 'edicoes', 'exemplares', 'leituras', 'sessoes', 'anotacoes', 'metas', 'conquistas', 'configuracoes', 'desejos', 'emprestimos', 'citacoes'];
     const backup = {};
     for (const t of tabelas) backup[t] = await todos(t);
     return backup;
   }
   async function importarBackup(backupData) {
-    const tabelas = ['livros', 'sessoes', 'anotacoes', 'metas', 'conquistas', 'configuracoes', 'desejos', 'emprestimos', 'citacoes'];
+    const tabelas = ['livros', 'obras', 'edicoes', 'exemplares', 'leituras', 'sessoes', 'anotacoes', 'metas', 'conquistas', 'configuracoes', 'desejos', 'emprestimos', 'citacoes'];
     for (const t of tabelas) {
       if (!backupData[t] || !backupData[t].length) continue;
       const linhas = backupData[t].map(({ user_id, ...resto }) => resto);
@@ -1720,6 +1955,11 @@ const API = (() => {
       case 'getSession': return obterSessaoPorId(dados.id);
       case 'updateBook': return atualizarLivro(dados.id, dados.book);
       case 'deleteBook': return excluirLivro(dados.id);
+      case 'catalogacaoDoLivro': return catalogacaoDoLivro(dados.livroID);
+      case 'adicionarEdicao': return adicionarEdicao(dados);
+      case 'adicionarExemplar': return adicionarExemplar(dados);
+      case 'atualizarExemplar': return atualizarExemplar(dados);
+      case 'adicionarLeitura': return adicionarLeitura(dados);
       case 'updateSession': return atualizarSessao(dados.id, dados.sessao);
       case 'setLivroAtual': return setLivroAtual(dados.livroID);
       case 'calendario': return obterCalendarioLeitura(dados.ano, dados.mes);
