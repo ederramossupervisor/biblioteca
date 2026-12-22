@@ -230,6 +230,46 @@ const Leitura = (() => {
       pagInicial.removeAttribute('placeholder');
       pagFinal.removeAttribute('placeholder');
     }
+
+    // Progresso fiel conforme o formato: capítulo sempre; percentual só
+    // quando o registro principal é por página (Kindle/Audiobook já
+    // registram % nos campos principais, que viram o percentual fiel);
+    // minuto do áudio só no Audiobook.
+    const ehAudiobook = String((livro && livro.Formato) || '').trim().toLowerCase() === 'audiobook';
+    document.querySelectorAll('.campo-audio-fiel').forEach(el => el.classList.toggle('d-none', !ehAudiobook));
+    document.querySelectorAll('.campo-percentual-fiel').forEach(el => el.classList.toggle('d-none', novoModo === 'percentual'));
+    const dica = document.getElementById('progresso-fiel-dica');
+    if (dica) {
+      dica.textContent = ehAudiobook
+        ? 'Informe o capítulo e o minuto do áudio onde parou; o percentual vem dos campos acima.'
+        : (novoModo === 'percentual'
+          ? 'Informe o capítulo onde parou; o percentual vem dos campos acima.'
+          : 'Capítulo e percentual onde você está de verdade no livro (opcional).');
+    }
+  }
+  function lerProgressoFielSessao() {
+    const v = (id) => { const el = document.getElementById(id); return el ? el.value : ''; };
+    const fiel = {
+      capituloInicial: v('capitulo-inicial'), capituloFinal: v('capitulo-final'),
+      percentualInicial: v('percentual-inicial'), percentualFinal: v('percentual-final'),
+      audioMinutoInicial: v('audio-minuto-inicial'), audioMinutoFinal: v('audio-minuto-final')
+    };
+    // Kindle/Audiobook: o % dos campos principais é o percentual fiel.
+    if (modoAtual === 'percentual') {
+      if (fiel.percentualInicial === '' && pagInicial.value !== '') fiel.percentualInicial = pagInicial.value;
+      if (fiel.percentualFinal === '' && pagFinal.value !== '') fiel.percentualFinal = pagFinal.value;
+    }
+    return fiel;
+  }
+  function preencherProgressoFielSessao(valores) {
+    const set = (id, valor) => { const el = document.getElementById(id); if (el) el.value = valor ?? ''; };
+    valores = valores || {};
+    set('capitulo-inicial', valores.capituloInicial);
+    set('capitulo-final', valores.capituloFinal);
+    set('percentual-inicial', valores.percentualInicial);
+    set('percentual-final', valores.percentualFinal);
+    set('audio-minuto-inicial', valores.audioMinutoInicial);
+    set('audio-minuto-final', valores.audioMinutoFinal);
   }
 
   // Preenche hora fim/início estimando quanto tempo as páginas desta sessão
@@ -548,6 +588,7 @@ const Leitura = (() => {
       data: dataInput.value,
       horaInicio: horaInicio.value,
       paginaInicial: pagInicial.value,
+      progressoFiel: lerProgressoFielSessao(),
       local: document.getElementById('local-sessao')?.value || '',
       tempoAcumulado,
       cronometroAtivo,
@@ -612,6 +653,7 @@ const Leitura = (() => {
     if (rascunho.data) dataInput.value = rascunho.data;
     if (rascunho.horaInicio) horaInicio.value = rascunho.horaInicio;
     if (rascunho.paginaInicial) pagInicial.value = rascunho.paginaInicial;
+    if (rascunho.progressoFiel) preencherProgressoFielSessao(rascunho.progressoFiel);
     const localInput = document.getElementById('local-sessao');
     if (localInput && rascunho.local) localInput.value = rascunho.local;
 
@@ -930,7 +972,7 @@ const Leitura = (() => {
     if (editandoSessaoID) return;
     if (livroInput.value.trim()) return;
 
-    const lendo = livrosCache.filter(l => l.Status === 'Lendo');
+    const lendo = livrosCache.filter(l => l.Status === 'Lendo' || l.Status === 'Relendo');
     if (lendo.length === 0) return;
 
     let livroPadrao = lendo[0];
@@ -1262,7 +1304,8 @@ const Leitura = (() => {
       humor: document.getElementById('humor').value,
       clima: document.getElementById('clima').value,
       distracoes: '',
-      observacoes: '' // será ignorado, pois agora usamos múltiplas anotações
+      observacoes: '', // será ignorado, pois agora usamos múltiplas anotações
+      ...lerProgressoFielSessao()
     };
 
     // Tempo real de leitura, medido pelo cronômetro (já descontando pausas).
@@ -1396,6 +1439,11 @@ const Leitura = (() => {
           posicao = `${pctI}% → ${pctF}% (+${Math.max(0, pctF - pctI)}%)`;
         }
         const tempo = sess.Tempo ? `${sess.Tempo} min` : '';
+        const fielPartes = [];
+        if (sess.CapituloFinal !== '' && sess.CapituloFinal != null) fielPartes.push('cap. ' + sess.CapituloFinal);
+        if (sess.PercentualFinal !== '' && sess.PercentualFinal != null && !emModoPercentual(livroDaSessao)) fielPartes.push(sess.PercentualFinal + '%');
+        if (sess.AudioMinutoFinal !== '' && sess.AudioMinutoFinal != null) fielPartes.push('áudio ' + sess.AudioMinutoFinal + ' min');
+        const fielTexto = fielPartes.length ? ' · ' + fielPartes.join(' · ') : '';
         const nomeLivro = mapaTitulos[sess.LivroID] || 'Desconhecido';
 
         const div = document.createElement('div');
@@ -1403,7 +1451,7 @@ const Leitura = (() => {
         div.innerHTML = `
           <div>
             <strong>${nomeLivro}</strong><br>
-            <small>${dataFormatada} - ${posicao} ${tempo}</small>
+            <small>${dataFormatada} - ${posicao} ${tempo}${fielTexto}</small>
             ${sess.Local ? `<br><small class="text-muted">Local: ${sess.Local}</small>` : ''}
           </div>
           <div>
@@ -1440,6 +1488,11 @@ const Leitura = (() => {
       pagInicial.value = sess.PáginaInicial;
       pagFinal.value = sess.PáginaFinal;
     }
+    preencherProgressoFielSessao({
+      capituloInicial: sess.CapituloInicial, capituloFinal: sess.CapituloFinal,
+      percentualInicial: sess.PercentualInicial, percentualFinal: sess.PercentualFinal,
+      audioMinutoInicial: sess.AudioMinutoInicial, audioMinutoFinal: sess.AudioMinutoFinal
+    });
     document.getElementById('local-sessao').value = sess.Local || '';
     document.getElementById('humor').value = sess.Humor || '';
     document.getElementById('clima').value = sess.Clima || '';

@@ -409,6 +409,9 @@
           <button type="button" class="chip-filtro" data-status="Lendo">Lendo</button>
           <button type="button" class="chip-filtro" data-status="Quero ler">Quero ler</button>
           <button type="button" class="chip-filtro" data-status="Finalizado">Finalizado</button>
+          <button type="button" class="chip-filtro" data-status="Relendo">Relendo</button>
+          <button type="button" class="chip-filtro" data-status="Pausado">Pausado</button>
+          <button type="button" class="chip-filtro" data-status="Abandonado">Abandonado</button>
         </div>
 
         <!-- Contador -->
@@ -546,6 +549,7 @@
                       <option value="Finalizado">Finalizado</option>
                       <option value="Abandonado">Abandonado</option>
                       <option value="Relendo">Relendo</option>
+                      <option value="Pausado">Pausado</option>
                     </select>
                   </div>
                 </div>
@@ -661,6 +665,23 @@
                     <div class="col-12">
                       <label for="cat-localizacao" class="form-label">Localização</label>
                       <input type="text" id="cat-localizacao" class="form-control" placeholder="Ex.: estante da sala, prateleira 2">
+                    </div>
+                    <div class="col-12"><small class="text-muted">Progresso fiel desta edição (opcional): o miolo real exclui capa, sumário e apêndices.</small></div>
+                    <div class="col-md-3">
+                      <label for="cat-pagina-inicial-real" class="form-label">Página inicial do miolo</label>
+                      <input type="number" min="0" id="cat-pagina-inicial-real" class="form-control" placeholder="Ex.: 15">
+                    </div>
+                    <div class="col-md-3">
+                      <label for="cat-pagina-final-real" class="form-label">Página final do miolo</label>
+                      <input type="number" min="0" id="cat-pagina-final-real" class="form-control" placeholder="Ex.: 380">
+                    </div>
+                    <div class="col-md-3">
+                      <label for="cat-total-capitulos" class="form-label">Total de capítulos</label>
+                      <input type="number" min="0" id="cat-total-capitulos" class="form-control">
+                    </div>
+                    <div class="col-md-3">
+                      <label for="cat-duracao-audio" class="form-label">Duração do audiobook (min)</label>
+                      <input type="number" min="0" id="cat-duracao-audio" class="form-control" placeholder="Ex.: 720">
                     </div>
                   </div>
                 </div>
@@ -815,6 +836,39 @@
                   </div>
                   <div id="paginas-calculadas" class="mt-2 small text-success d-none">
                     <i class="fas fa-book-open"></i> Páginas lidas: <span id="paginas-lidas">0</span>
+                  </div>
+                  <!-- Progresso fiel opcional (Etapa 2): capítulo, percentual e
+                       minuto do audiobook. Não altera o cálculo de páginas/tempo;
+                       a visibilidade conforme o formato é ajustada em leitura.js. -->
+                  <div id="progresso-fiel-sessao" class="mt-3 pt-2 border-top">
+                    <div class="small fw-bold mb-1">Progresso fiel <span class="fw-normal text-muted">(opcional)</span></div>
+                    <div class="row g-2">
+                      <div class="col-6">
+                        <label for="capitulo-inicial" class="form-label small">Capítulo inicial</label>
+                        <input type="number" min="0" id="capitulo-inicial" class="form-control form-control-sm">
+                      </div>
+                      <div class="col-6">
+                        <label for="capitulo-final" class="form-label small">Capítulo final</label>
+                        <input type="number" min="0" id="capitulo-final" class="form-control form-control-sm">
+                      </div>
+                      <div class="col-6 campo-percentual-fiel">
+                        <label for="percentual-inicial" class="form-label small">Percentual inicial (%)</label>
+                        <input type="number" min="0" max="100" step="0.1" id="percentual-inicial" class="form-control form-control-sm">
+                      </div>
+                      <div class="col-6 campo-percentual-fiel">
+                        <label for="percentual-final" class="form-label small">Percentual final (%)</label>
+                        <input type="number" min="0" max="100" step="0.1" id="percentual-final" class="form-control form-control-sm">
+                      </div>
+                      <div class="col-6 campo-audio-fiel d-none">
+                        <label for="audio-minuto-inicial" class="form-label small">Minuto inicial do áudio</label>
+                        <input type="number" min="0" step="1" id="audio-minuto-inicial" class="form-control form-control-sm">
+                      </div>
+                      <div class="col-6 campo-audio-fiel d-none">
+                        <label for="audio-minuto-final" class="form-label small">Minuto final do áudio</label>
+                        <input type="number" min="0" step="1" id="audio-minuto-final" class="form-control form-control-sm">
+                      </div>
+                    </div>
+                    <div class="form-text" id="progresso-fiel-dica">Capítulo/percentual/minuto onde você está de verdade no livro.</div>
                   </div>
                 </div>
               </div>

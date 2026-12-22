@@ -414,16 +414,150 @@ const Biblioteca = (() => {
       localCompra: v('.mc-local-compra'), observacoes: v('.mc-observacoes')
     };
   }
+  const ROTULOS_EVENTO = {
+    inicio: 'Início', pausa: 'Pausa', retomada: 'Retomada',
+    abandono: 'Abandono', termino: 'Término', releitura: 'Releitura iniciada'
+  };
+  function formatarMinutosAudio(min) {
+    const n = Number(min);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    const h = Math.floor(n / 60);
+    const m = Math.round(n % 60);
+    return h > 0 ? `${h}h${String(m).padStart(2, '0')}` : `${m} min`;
+  }
+  function hojeISO() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  // Progresso fiel de um ciclo: página dentro do miolo real (pela última
+  // sessão, no ciclo atual), capítulo x/y, percentual e minuto/duração —
+  // só o que estiver preenchido, sem inventar.
+  function progressoFielTexto(livro, cat, leitura, edicao) {
+    const partes = [];
+    const sessao = cat.ultimaSessao;
+    const ehAtual = leitura.livro_id === livro.ID;
+    const paginaAtual = ehAtual && sessao && Number(sessao.pagina_final) > 0
+      ? Number(sessao.pagina_final) : null;
+    if (edicao && edicao.pagina_inicial_real != null && edicao.pagina_final_real != null
+        && Number(edicao.pagina_final_real) >= Number(edicao.pagina_inicial_real)) {
+      const ini = Number(edicao.pagina_inicial_real);
+      const fim = Number(edicao.pagina_final_real);
+      const totalMiolo = fim - ini + 1;
+      if (paginaAtual != null) {
+        const dentro = Math.min(totalMiolo, Math.max(0, paginaAtual - ini + 1));
+        partes.push(`página ${paginaAtual} · miolo ${ini}–${fim}: ${dentro} de ${totalMiolo} (${Math.round(dentro * 100 / totalMiolo)}%)`);
+      } else {
+        partes.push(`miolo real: páginas ${ini}–${fim} (${totalMiolo} págs)`);
+      }
+    } else if (paginaAtual != null) {
+      partes.push(`última página da sessão: ${paginaAtual}`);
+    }
+    const capitulo = leitura.capitulo_atual != null ? leitura.capitulo_atual
+      : (ehAtual && sessao ? sessao.capitulo_final : null);
+    if (capitulo != null) {
+      partes.push(`capítulo ${capitulo}${edicao && edicao.total_capitulos ? ' de ' + edicao.total_capitulos : ''}`);
+    }
+    const percentual = leitura.percentual_atual != null ? leitura.percentual_atual
+      : (ehAtual && sessao ? sessao.percentual_final : null);
+    if (percentual != null) partes.push(`${Number(percentual)}%`);
+    const minuto = leitura.audio_minuto_atual != null ? leitura.audio_minuto_atual
+      : (ehAtual && sessao ? sessao.audio_minuto_final : null);
+    if (minuto != null) {
+      partes.push(`áudio ${formatarMinutosAudio(minuto)}${edicao && edicao.duracao_audio_min ? ' de ' + formatarMinutosAudio(edicao.duracao_audio_min) : ''}`);
+    }
+    return partes.join(' · ');
+  }
+  function camposProgressoEdicao(e) {
+    e = e || {};
+    return `
+      <div class="col-6 col-md-3"><label class="form-label small">Página inicial do miolo</label>
+        <input type="number" min="0" class="form-control form-control-sm mc-ed-pagina-inicial-real" value="${escCat(e.pagina_inicial_real)}" placeholder="Ex.: 15"></div>
+      <div class="col-6 col-md-3"><label class="form-label small">Página final do miolo</label>
+        <input type="number" min="0" class="form-control form-control-sm mc-ed-pagina-final-real" value="${escCat(e.pagina_final_real)}" placeholder="Ex.: 380"></div>
+      <div class="col-6 col-md-3"><label class="form-label small">Total de capítulos</label>
+        <input type="number" min="0" class="form-control form-control-sm mc-ed-total-capitulos" value="${escCat(e.total_capitulos)}"></div>
+      <div class="col-6 col-md-3"><label class="form-label small">Duração do audiobook (min)</label>
+        <input type="number" min="0" step="1" class="form-control form-control-sm mc-ed-duracao-audio" value="${escCat(e.duracao_audio_min)}" placeholder="Ex.: 720"></div>`;
+  }
+  function lerProgressoEdicao(raiz) {
+    const v = (sel) => { const el = raiz.querySelector(sel); return el ? el.value : ''; };
+    return {
+      paginaInicialReal: v('.mc-ed-pagina-inicial-real'),
+      paginaFinalReal: v('.mc-ed-pagina-final-real'),
+      totalCapitulos: v('.mc-ed-total-capitulos'),
+      duracaoAudioMin: v('.mc-ed-duracao-audio')
+    };
+  }
+  function camposConteudo(c) {
+    c = c || {};
+    return `
+      <div class="row g-2">
+        <div class="col-12"><label class="form-label small">Título do texto *</label>
+          <input class="form-control form-control-sm mc-ct-titulo" value="${escCat(c.titulo)}" placeholder="Ex.: O alienista"></div>
+        <div class="col-6"><label class="form-label small">Autor(a) do texto</label>
+          <input class="form-control form-control-sm mc-ct-autor" value="${escCat(c.autor)}"></div>
+        <div class="col-6"><label class="form-label small">Ordem no volume</label>
+          <input type="number" min="0" class="form-control form-control-sm mc-ct-ordem" value="${escCat(c.ordem)}"></div>
+        <div class="col-6"><label class="form-label small">Página inicial</label>
+          <input type="number" min="0" class="form-control form-control-sm mc-ct-pagina-inicial" value="${escCat(c.pagina_inicial)}"></div>
+        <div class="col-6"><label class="form-label small">Página final</label>
+          <input type="number" min="0" class="form-control form-control-sm mc-ct-pagina-final" value="${escCat(c.pagina_final)}"></div>
+        <div class="col-6"><label class="form-label small">Data de leitura</label>
+          <input type="date" class="form-control form-control-sm mc-ct-data" value="${escCat(c.data_leitura)}"></div>
+        <div class="col-6"><label class="form-label small">Nota (0–5)</label>
+          <input type="number" min="0" max="5" step="0.5" class="form-control form-control-sm mc-ct-nota" value="${escCat(c.nota)}"></div>
+        <div class="col-12"><label class="form-label small">Observação</label>
+          <input class="form-control form-control-sm mc-ct-observacao" value="${escCat(c.observacao)}"></div>
+        <div class="col-12"><div class="form-check">
+          <input type="checkbox" class="form-check-input mc-ct-lido" ${c.lido ? 'checked' : ''}>
+          <label class="form-check-label small">Já li este texto</label></div></div>
+      </div>`;
+  }
+  function lerCamposConteudo(raiz) {
+    const v = (sel) => { const el = raiz.querySelector(sel); return el ? el.value : ''; };
+    const lidoEl = raiz.querySelector('.mc-ct-lido');
+    return {
+      titulo: v('.mc-ct-titulo'), autor: v('.mc-ct-autor'), ordem: v('.mc-ct-ordem'),
+      paginaInicial: v('.mc-ct-pagina-inicial'), paginaFinal: v('.mc-ct-pagina-final'),
+      dataLeitura: v('.mc-ct-data'), nota: v('.mc-ct-nota'),
+      observacao: v('.mc-ct-observacao'), lido: !!(lidoEl && lidoEl.checked)
+    };
+  }
   function renderCatalogacao(livro, cat) {
     const obra = cat.obra || {};
     const edicoes = cat.edicoes || [];
     const exemplares = cat.exemplares || [];
     const leituras = cat.leituras || [];
+    const conteudos = cat.conteudos || [];
+    const eventos = cat.eventos || [];
     const emprestimos = cat.emprestimosAtivos || [];
     const rotuloEdicao = (e) => [e.editora, e.ano, e.edicao].filter(Boolean).join(' · ') || 'Edição sem dados';
     const emprestadoHtml = emprestimos.length
       ? `<div class="alert alert-warning py-2 small mb-2"><i class="fas fa-hand-holding me-1"></i><strong>Emprestado</strong> para ${escCat(emprestimos[0].para_quem || '?')} desde ${formatarData(emprestimos[0].data_emprestimo)}${emprestimos[0].previsao_devolucao ? ' · previsão de devolução ' + formatarData(emprestimos[0].previsao_devolucao) : ''}.</div>`
       : '';
+    const leituraAtual = leituras.find(l => l.livro_id === livro.ID) || leituras[leituras.length - 1] || null;
+    const statusAtual = leituraAtual ? (leituraAtual.status || livro.Status || '') : (livro.Status || '');
+    const botoesTransicao = [];
+    if (statusAtual === 'Quero ler') botoesTransicao.push(['iniciar', 'Começar a ler', 'btn-outline-primary']);
+    if (statusAtual === 'Lendo' || statusAtual === 'Relendo') {
+      botoesTransicao.push(['pausar', 'Pausar', 'btn-outline-warning']);
+      botoesTransicao.push(['concluir', 'Concluir', 'btn-outline-success']);
+      botoesTransicao.push(['abandonar', 'Abandonar', 'btn-outline-danger']);
+    }
+    if (statusAtual === 'Pausado') {
+      botoesTransicao.push(['retomar', 'Retomar', 'btn-outline-primary']);
+      botoesTransicao.push(['concluir', 'Concluir', 'btn-outline-success']);
+      botoesTransicao.push(['abandonar', 'Abandonar', 'btn-outline-danger']);
+    }
+    if (statusAtual === 'Abandonado') {
+      botoesTransicao.push(['retomar', 'Retomar', 'btn-outline-primary']);
+      botoesTransicao.push(['recomecar', 'Recomeçar (novo ciclo)', 'btn-outline-primary']);
+    }
+    if (statusAtual === 'Finalizado') {
+      botoesTransicao.push(['recomecar', 'Recomeçar (releitura)', 'btn-outline-primary']);
+    }
+    const conteudosLidos = conteudos.filter(c => c.lido).length;
+    const conteudosPct = conteudos.length ? Math.round(conteudosLidos * 100 / conteudos.length) : 0;
     return `
     <div class="card mt-3" id="card-catalogacao">
       <div class="card-header fw-bold">Obra · Edição · Exemplar · Leitura</div>
@@ -441,7 +575,7 @@ const Biblioteca = (() => {
 
         <h6 class="fw-bold mt-3">Edições (${edicoes.length})</h6>
         ${edicoes.map(e => `
-          <div class="border rounded p-2 mb-2">
+          <div class="border rounded p-2 mb-2 mc-edicao" data-edicao-id="${e.id}">
             <div><strong>${escCat(rotuloEdicao(e))}</strong>
               ${e.livro_id === livro.ID ? '<span class="badge bg-primary ms-1">desta ficha</span>' : ''}</div>
             ${linhaCat('ISBN', e.isbn)}${linhaCat('Idioma', e.idioma)}
@@ -449,6 +583,14 @@ const Biblioteca = (() => {
             ${linhaCat('Organizador(a)', e.organizador)}
             ${linhaCat('Coautores/funções', coautoresTexto(e.coautores))}
             ${linhaCat('Páginas', e.numero_paginas)}${linhaCat('Formato', e.formato)}
+            ${linhaCat('Miolo real', e.pagina_inicial_real != null && e.pagina_final_real != null
+              ? `páginas ${e.pagina_inicial_real}–${e.pagina_final_real}` : '')}
+            ${linhaCat('Capítulos', e.total_capitulos)}
+            ${linhaCat('Duração do audiobook', e.duracao_audio_min ? formatarMinutosAudio(e.duracao_audio_min) : '')}
+            <details class="mt-1"><summary class="text-primary" style="cursor:pointer">Progresso fiel desta edição (miolo/capítulos/áudio)</summary>
+              <div class="row g-2 mt-1">${camposProgressoEdicao(e)}</div>
+              <button type="button" class="btn btn-sm btn-outline-primary mt-2 mc-btn-salvar-progresso-edicao">Salvar progresso da edição</button>
+            </details>
           </div>`).join('')}
         <details class="mb-2"><summary class="text-primary" style="cursor:pointer">Adicionar outra edição desta obra</summary>
           <div class="border rounded p-2 mt-2" id="mc-nova-edicao">
@@ -467,6 +609,7 @@ const Biblioteca = (() => {
                 <select class="form-select form-select-sm mc-ed-formato">
                   <option value="">Não informado</option><option>Físico</option><option>Kindle</option><option>PDF</option><option>Audiobook</option>
                 </select></div>
+              ${camposProgressoEdicao({})}
             </div>
             <button type="button" class="btn btn-sm btn-outline-primary mt-2" id="mc-btn-add-edicao">Salvar edição</button>
           </div>
@@ -503,22 +646,134 @@ const Biblioteca = (() => {
           </div>
         </details>
 
-        <h6 class="fw-bold mt-3">Leituras (${leituras.length})</h6>
-        ${leituras.map(l => `
-          <div class="border rounded p-2 mb-2">
+        <h6 class="fw-bold mt-3">Conteúdos da obra — coletânea/obras completas (${conteudos.length})</h6>
+        ${conteudos.length ? `
+          <div class="mb-2"><strong>${conteudosLidos} de ${conteudos.length} textos lidos</strong> (${conteudosPct}%)
+            <div class="progress mt-1" style="height:6px"><div class="progress-bar" role="progressbar" style="width:${conteudosPct}%" aria-valuenow="${conteudosPct}" aria-valuemin="0" aria-valuemax="100"></div></div>
+            <div class="text-muted">Marcar um texto como lido não muda o status nem as páginas do livro — é leitura parcial registrada à parte.</div>
+          </div>` : '<div class="text-muted mb-2">Nenhum conteúdo cadastrado. Use para coletâneas, antologias e obras completas: cada texto com sua leitura.</div>'}
+        ${conteudos.map(c => `
+          <div class="border rounded p-2 mb-2 mc-conteudo" data-conteudo-id="${c.id}">
+            <div class="d-flex align-items-start gap-2">
+              <input type="checkbox" class="form-check-input mt-1 mc-ct-lido-check" ${c.lido ? 'checked' : ''} title="Marcar como lido/não lido">
+              <div class="flex-grow-1">
+                <strong>${c.ordem != null ? escCat(c.ordem) + '. ' : ''}${escCat(c.titulo)}</strong>
+                ${c.autor ? `<span class="text-muted">— ${escCat(c.autor)}</span>` : ''}
+                ${c.lido ? '<span class="badge bg-success ms-1">lido</span>' : ''}
+                <div class="text-muted">
+                  ${c.pagina_inicial != null || c.pagina_final != null ? `págs. ${escCat(c.pagina_inicial ?? '?')}–${escCat(c.pagina_final ?? '?')} · ` : ''}
+                  ${c.data_leitura ? 'lido em ' + formatarData(c.data_leitura) + ' · ' : ''}
+                  ${c.nota != null ? 'nota ' + escCat(c.nota) + ' · ' : ''}
+                  ${escCat(c.observacao || '')}
+                </div>
+              </div>
+            </div>
+            <details class="mt-1"><summary class="text-primary" style="cursor:pointer">Editar conteúdo</summary>
+              <div class="mt-2">${camposConteudo(c)}</div>
+              <div class="d-flex gap-2 mt-2 flex-wrap">
+                <button type="button" class="btn btn-sm btn-outline-primary mc-btn-salvar-conteudo">Salvar conteúdo</button>
+                <button type="button" class="btn btn-sm btn-outline-danger mc-btn-excluir-conteudo">Excluir conteúdo</button>
+              </div>
+            </details>
+          </div>`).join('')}
+        <details class="mb-2"><summary class="text-primary" style="cursor:pointer">Adicionar conteúdo (texto da coletânea)</summary>
+          <div class="border rounded p-2 mt-2" id="mc-novo-conteudo">
+            ${camposConteudo({ ordem: conteudos.length + 1 })}
+            <button type="button" class="btn btn-sm btn-outline-primary mt-2" id="mc-btn-add-conteudo">Salvar conteúdo</button>
+          </div>
+        </details>
+
+        <h6 class="fw-bold mt-3">Ciclos de leitura (${leituras.length})</h6>
+        ${leituras.map(l => {
+          const ed = edicoes.find(e => e.id === l.edicao_id) || edicoes.find(e => e.livro_id === livro.ID);
+          const fiel = progressoFielTexto(livro, cat, l, ed);
+          const evs = eventos.filter(ev => ev.leitura_id === l.id);
+          return `
+          <div class="border rounded p-2 mb-2 mc-leitura" data-leitura-id="${l.id}">
             <div><strong>Ciclo ${escCat(l.ciclo_numero)}</strong> — ${escCat(l.status || '')}
-              ${l.livro_id === livro.ID ? '<span class="badge bg-primary ms-1">desta ficha</span>' : ''}</div>
+              ${l.livro_id === livro.ID ? '<span class="badge bg-primary ms-1">ciclo atual</span>' : ''}</div>
             ${linhaCat('Início', l.data_inicio ? formatarData(l.data_inicio) : '')}
             ${linhaCat('Término', l.data_termino ? formatarData(l.data_termino) : '')}
-            ${linhaCat('Páginas lidas', l.paginas_lidas)}
+            ${linhaCat('Páginas lidas no ciclo', l.paginas_lidas)}
             ${linhaCat('Nota', l.nota)}${linhaCat('Avaliação', l.avaliacao)}
-          </div>`).join('')}
-        <details><summary class="text-primary" style="cursor:pointer">Adicionar outra leitura (novo ciclo)</summary>
+            ${fiel ? `<div><strong>Progresso fiel:</strong> ${escCat(fiel)}</div>` : ''}
+            ${evs.length ? `<div class="mt-2"><strong>Linha do tempo</strong>
+              <ul class="list-unstyled mb-0 mt-1">
+              ${evs.map(ev => `<li class="d-flex justify-content-between align-items-start gap-2 border-top py-1">
+                <span>${ev.data ? formatarData(ev.data) : 'sem data'} — <strong>${escCat(ROTULOS_EVENTO[ev.tipo] || ev.tipo)}</strong>${ev.motivo ? ' · motivo: ' + escCat(ev.motivo) : ''}${ev.nota != null ? ' · nota ' + escCat(ev.nota) : ''}${ev.observacao ? ' · ' + escCat(ev.observacao) : ''}</span>
+                <button type="button" class="btn btn-sm btn-link text-danger p-0 mc-btn-excluir-evento" data-evento-id="${ev.id}" title="Excluir evento">×</button>
+              </li>`).join('')}
+              </ul></div>` : '<div class="text-muted mt-1">Sem eventos registrados neste ciclo.</div>'}
+          </div>`;
+        }).join('')}
+
+        <div class="border rounded p-2 mb-2" id="mc-transicao">
+          <div class="fw-bold mb-1">Estado do ciclo atual: ${escCat(statusAtual || '—')}</div>
+          <div class="row g-2">
+            <div class="col-6 col-md-3"><label class="form-label small">Data</label>
+              <input type="date" class="form-control form-control-sm mc-tr-data" value="${hojeISO()}"></div>
+            <div class="col-6 col-md-3"><label class="form-label small">Nota ao concluir (0–5)</label>
+              <input type="number" min="0" max="5" step="0.5" class="form-control form-control-sm mc-tr-nota"></div>
+            <div class="col-12 col-md-6"><label class="form-label small">Motivo (obrigatório ao abandonar)</label>
+              <input class="form-control form-control-sm mc-tr-motivo" placeholder="Ex.: ritmo lento, retomar depois"></div>
+            <div class="col-12"><label class="form-label small">Observação</label>
+              <input class="form-control form-control-sm mc-tr-observacao"></div>
+          </div>
+          <div class="d-flex gap-2 flex-wrap mt-2">
+            ${botoesTransicao.map(([tipo, rotulo, classe]) =>
+              `<button type="button" class="btn btn-sm ${classe} mc-btn-transicao" data-transicao="${tipo}">${rotulo}</button>`).join('')}
+          </div>
+          <div class="text-muted mt-1">Recomeçar cria um novo ciclo e preserva o anterior (status, datas e nota) no histórico e nas estatísticas do ano dele.</div>
+        </div>
+
+        <details class="mb-2"><summary class="text-primary" style="cursor:pointer">Progresso fiel do ciclo atual (capítulo/percentual/áudio)</summary>
+          <div class="border rounded p-2 mt-2" id="mc-progresso-atual">
+            <div class="row g-2">
+              <div class="col-4"><label class="form-label small">Capítulo atual</label>
+                <input type="number" min="0" class="form-control form-control-sm mc-pr-capitulo" value="${escCat(leituraAtual ? leituraAtual.capitulo_atual : '')}"></div>
+              <div class="col-4"><label class="form-label small">Percentual atual (%)</label>
+                <input type="number" min="0" max="100" step="0.1" class="form-control form-control-sm mc-pr-percentual" value="${escCat(leituraAtual ? leituraAtual.percentual_atual : '')}"></div>
+              <div class="col-4"><label class="form-label small">Minuto do audiobook</label>
+                <input type="number" min="0" step="1" class="form-control form-control-sm mc-pr-audio" value="${escCat(leituraAtual ? leituraAtual.audio_minuto_atual : '')}"></div>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-primary mt-2" id="mc-btn-salvar-progresso">Salvar progresso</button>
+            <div class="text-muted mt-1">As sessões de leitura também atualizam estes campos quando informados nelas.</div>
+          </div>
+        </details>
+
+        <details class="mb-2"><summary class="text-primary" style="cursor:pointer">Registrar evento no histórico (com data)</summary>
+          <div class="border rounded p-2 mt-2" id="mc-novo-evento">
+            <div class="row g-2">
+              <div class="col-6"><label class="form-label small">Ciclo</label>
+                <select class="form-select form-select-sm mc-ev-ciclo">
+                  ${leituras.map(l => `<option value="${l.id}"${l.livro_id === livro.ID ? ' selected' : ''}>Ciclo ${escCat(l.ciclo_numero)} — ${escCat(l.status || '')}</option>`).join('')}
+                </select></div>
+              <div class="col-6"><label class="form-label small">Tipo</label>
+                <select class="form-select form-select-sm mc-ev-tipo">
+                  <option value="inicio">Início</option><option value="pausa">Pausa</option>
+                  <option value="retomada">Retomada</option><option value="abandono">Abandono</option>
+                  <option value="termino">Término</option><option value="releitura">Releitura iniciada</option>
+                </select></div>
+              <div class="col-6"><label class="form-label small">Data</label>
+                <input type="date" class="form-control form-control-sm mc-ev-data" value="${hojeISO()}"></div>
+              <div class="col-6"><label class="form-label small">Nota (0–5)</label>
+                <input type="number" min="0" max="5" step="0.5" class="form-control form-control-sm mc-ev-nota"></div>
+              <div class="col-12"><label class="form-label small">Motivo</label>
+                <input class="form-control form-control-sm mc-ev-motivo"></div>
+              <div class="col-12"><label class="form-label small">Observação</label>
+                <input class="form-control form-control-sm mc-ev-observacao"></div>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-primary mt-2" id="mc-btn-add-evento">Registrar evento</button>
+            <div class="text-muted mt-1">Evento manual entra na linha do tempo e completa datas que faltarem, mas não muda o status atual — para mudar de estado, use os botões acima.</div>
+          </div>
+        </details>
+
+        <details><summary class="text-primary" style="cursor:pointer">Adicionar outra leitura (ciclo manual)</summary>
           <div class="border rounded p-2 mt-2" id="mc-nova-leitura">
             <div class="row g-2">
               <div class="col-6"><label class="form-label small">Status</label>
                 <select class="form-select form-select-sm mc-le-status">
-                  <option>Quero ler</option><option>Lendo</option><option>Finalizado</option><option>Abandonado</option><option>Relendo</option>
+                  <option>Quero ler</option><option>Lendo</option><option>Finalizado</option><option>Abandonado</option><option>Relendo</option><option>Pausado</option>
                 </select></div>
               <div class="col-6"><label class="form-label small">Páginas lidas</label>
                 <input type="number" min="0" class="form-control form-control-sm mc-le-paginas" value="0"></div>
@@ -559,39 +814,50 @@ const Biblioteca = (() => {
     const recarregar = async (msg) => { Util.toast(msg, 'success'); await carregarPainelCatalogacao(livro); };
     const falhar = (e) => Util.toast('Erro: ' + (e.message || e), 'danger');
     const v = (raiz, sel) => { const el = raiz.querySelector(sel); return el ? el.value : ''; };
+    const enviar = async (dados) => {
+      const r = await API.enviar(dados);
+      if (r && r.erro) throw new Error(r.erro);
+      return r;
+    };
 
     painel.querySelector('#mc-btn-add-edicao')?.addEventListener('click', async () => {
       const raiz = painel.querySelector('#mc-nova-edicao');
       try {
-        const r = await API.enviar({ acao: 'adicionarEdicao', livroID: livro.ID, edicao: {
+        await enviar({ acao: 'adicionarEdicao', livroID: livro.ID, edicao: {
           editora: v(raiz, '.mc-ed-editora'), ano: v(raiz, '.mc-ed-ano'), edicao: v(raiz, '.mc-ed-edicao'),
           isbn: v(raiz, '.mc-ed-isbn'), idioma: v(raiz, '.mc-ed-idioma'), tradutor: v(raiz, '.mc-ed-tradutor'),
           ilustrador: v(raiz, '.mc-ed-ilustrador'), organizador: v(raiz, '.mc-ed-organizador'),
           coautores: v(raiz, '.mc-ed-coautores'), numeroPaginas: v(raiz, '.mc-ed-paginas'),
-          formato: v(raiz, '.mc-ed-formato')
+          formato: v(raiz, '.mc-ed-formato'), ...lerProgressoEdicao(raiz)
         }});
-        if (r && r.erro) throw new Error(r.erro);
         await recarregar('Edição adicionada!');
       } catch (e) { falhar(e); }
+    });
+    painel.querySelectorAll('.mc-edicao').forEach(bloco => {
+      bloco.querySelector('.mc-btn-salvar-progresso-edicao')?.addEventListener('click', async () => {
+        try {
+          await enviar({ acao: 'atualizarEdicao', livroID: livro.ID, id: bloco.dataset.edicaoId,
+            edicao: lerProgressoEdicao(bloco) });
+          await recarregar('Progresso da edição salvo!');
+        } catch (e) { falhar(e); }
+      });
     });
     painel.querySelector('#mc-btn-add-exemplar')?.addEventListener('click', async () => {
       const raiz = painel.querySelector('#mc-novo-exemplar');
       try {
-        const r = await API.enviar({ acao: 'adicionarExemplar', livroID: livro.ID,
+        await enviar({ acao: 'adicionarExemplar', livroID: livro.ID,
           exemplar: { edicaoID: v(raiz, '.mc-ex-edicao'), ...lerCamposExemplar(raiz) } });
-        if (r && r.erro) throw new Error(r.erro);
         await recarregar('Exemplar adicionado!');
       } catch (e) { falhar(e); }
     });
     painel.querySelector('#mc-btn-add-leitura')?.addEventListener('click', async () => {
       const raiz = painel.querySelector('#mc-nova-leitura');
       try {
-        const r = await API.enviar({ acao: 'adicionarLeitura', livroID: livro.ID, leitura: {
+        await enviar({ acao: 'adicionarLeitura', livroID: livro.ID, leitura: {
           status: v(raiz, '.mc-le-status'), paginasLidas: v(raiz, '.mc-le-paginas'),
           dataInicio: v(raiz, '.mc-le-inicio'), dataTermino: v(raiz, '.mc-le-termino'),
           nota: v(raiz, '.mc-le-nota')
         }});
-        if (r && r.erro) throw new Error(r.erro);
         await recarregar('Leitura adicionada!');
       } catch (e) { falhar(e); }
     });
@@ -601,10 +867,112 @@ const Biblioteca = (() => {
       });
       bloco.querySelector('.mc-btn-salvar-exemplar')?.addEventListener('click', async () => {
         try {
-          const r = await API.enviar({ acao: 'atualizarExemplar', id: bloco.dataset.exemplarId,
+          await enviar({ acao: 'atualizarExemplar', id: bloco.dataset.exemplarId,
             exemplar: lerCamposExemplar(bloco) });
-          if (r && r.erro) throw new Error(r.erro);
           await recarregar('Exemplar atualizado!');
+        } catch (e) { falhar(e); }
+      });
+    });
+
+    // Conteúdos (coletânea/obras completas)
+    painel.querySelector('#mc-btn-add-conteudo')?.addEventListener('click', async () => {
+      const raiz = painel.querySelector('#mc-novo-conteudo');
+      try {
+        await enviar({ acao: 'adicionarConteudo', livroID: livro.ID, conteudo: lerCamposConteudo(raiz) });
+        await recarregar('Conteúdo adicionado!');
+      } catch (e) { falhar(e); }
+    });
+    painel.querySelectorAll('.mc-conteudo').forEach(bloco => {
+      bloco.querySelector('.mc-ct-lido-check')?.addEventListener('change', async (ev) => {
+        try {
+          await enviar({ acao: 'atualizarConteudo', livroID: livro.ID, id: bloco.dataset.conteudoId,
+            conteudo: { lido: ev.target.checked } });
+          await recarregar(ev.target.checked ? 'Texto marcado como lido!' : 'Texto desmarcado.');
+        } catch (e) { falhar(e); await carregarPainelCatalogacao(livro); }
+      });
+      bloco.querySelector('.mc-btn-salvar-conteudo')?.addEventListener('click', async () => {
+        try {
+          await enviar({ acao: 'atualizarConteudo', livroID: livro.ID, id: bloco.dataset.conteudoId,
+            conteudo: lerCamposConteudo(bloco) });
+          await recarregar('Conteúdo atualizado!');
+        } catch (e) { falhar(e); }
+      });
+      bloco.querySelector('.mc-btn-excluir-conteudo')?.addEventListener('click', async () => {
+        const ok = await Util.confirmar('Excluir este conteúdo da obra?', { titulo: 'Excluir conteúdo', variante: 'danger', confirmarTexto: 'Excluir' });
+        if (!ok) return;
+        try {
+          await enviar({ acao: 'excluirConteudo', livroID: livro.ID, id: bloco.dataset.conteudoId });
+          await recarregar('Conteúdo excluído.');
+        } catch (e) { falhar(e); }
+      });
+    });
+
+    // Transições do ciclo atual (pausar/retomar/abandonar/concluir/recomeçar)
+    painel.querySelectorAll('.mc-btn-transicao').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const raiz = painel.querySelector('#mc-transicao');
+        const tipo = btn.dataset.transicao;
+        const motivo = v(raiz, '.mc-tr-motivo').trim();
+        if (tipo === 'abandonar' && !motivo) {
+          Util.toast('Informe o motivo do abandono.', 'warning');
+          raiz.querySelector('.mc-tr-motivo')?.focus();
+          return;
+        }
+        const rotulos = { iniciar: 'Começar a ler', pausar: 'Pausar', retomar: 'Retomar',
+          abandonar: 'Abandonar', concluir: 'Concluir', recomecar: 'Recomeçar (novo ciclo)' };
+        const ok = await Util.confirmar(
+          `${rotulos[tipo] || tipo} — confirma para "${livro.Título}"?`,
+          { titulo: 'Ciclo de leitura', confirmarTexto: rotulos[tipo] || 'Confirmar' });
+        if (!ok) return;
+        try {
+          const r = await enviar({ acao: 'transicaoLeitura', livroID: livro.ID, tipo,
+            data: v(raiz, '.mc-tr-data'), motivo,
+            nota: v(raiz, '.mc-tr-nota'), observacao: v(raiz, '.mc-tr-observacao') });
+          // Atualiza a ficha local e reabre o modal já com o novo estado.
+          if (r.livroStatus) livro.Status = r.livroStatus;
+          if (r.leitura) {
+            livro.DataInício = r.leitura.data_inicio || '';
+            livro.DataTérmino = r.leitura.data_termino || '';
+            livro.Nota = r.leitura.nota ?? '';
+          }
+          Util.toast('Ciclo atualizado: ' + (r.livroStatus || ''), 'success');
+          aplicarFiltros();
+          abrirModal(livro.ID);
+        } catch (e) { falhar(e); }
+      });
+    });
+
+    // Progresso fiel do ciclo atual
+    painel.querySelector('#mc-btn-salvar-progresso')?.addEventListener('click', async () => {
+      const raiz = painel.querySelector('#mc-progresso-atual');
+      try {
+        await enviar({ acao: 'atualizarProgressoLeitura', livroID: livro.ID, progresso: {
+          capituloAtual: v(raiz, '.mc-pr-capitulo'),
+          percentualAtual: v(raiz, '.mc-pr-percentual'),
+          audioMinutoAtual: v(raiz, '.mc-pr-audio')
+        }});
+        await recarregar('Progresso fiel salvo!');
+      } catch (e) { falhar(e); }
+    });
+
+    // Evento manual + exclusão de evento
+    painel.querySelector('#mc-btn-add-evento')?.addEventListener('click', async () => {
+      const raiz = painel.querySelector('#mc-novo-evento');
+      try {
+        await enviar({ acao: 'registrarEventoLeitura', livroID: livro.ID,
+          leituraID: v(raiz, '.mc-ev-ciclo'), tipoEvento: v(raiz, '.mc-ev-tipo'),
+          data: v(raiz, '.mc-ev-data'), motivo: v(raiz, '.mc-ev-motivo'),
+          nota: v(raiz, '.mc-ev-nota'), observacao: v(raiz, '.mc-ev-observacao') });
+        await recarregar('Evento registrado!');
+      } catch (e) { falhar(e); }
+    });
+    painel.querySelectorAll('.mc-btn-excluir-evento').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const ok = await Util.confirmar('Excluir este evento da linha do tempo?', { titulo: 'Excluir evento', variante: 'danger', confirmarTexto: 'Excluir' });
+        if (!ok) return;
+        try {
+          await enviar({ acao: 'excluirEventoLeitura', id: btn.dataset.eventoId });
+          await recarregar('Evento excluído.');
         } catch (e) { falhar(e); }
       });
     });
@@ -617,7 +985,8 @@ const Biblioteca = (() => {
       'quero ler': 'badge-status-quero-ler',
       'finalizado': 'badge-status-finalizado',
       'abandonado': 'badge-status-abandonado',
-      'relendo': 'badge-status-relendo'
+      'relendo': 'badge-status-relendo',
+      'pausado': 'bg-warning text-dark'
     };
     return map[normalized] || 'bg-primary';
   }

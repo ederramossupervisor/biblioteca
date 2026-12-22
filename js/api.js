@@ -91,7 +91,10 @@ const API = (() => {
       HoraFim: r.hora_fim || '', Tempo: r.tempo || 0, 'PáginaInicial': r.pagina_inicial || 0,
       'PáginaFinal': r.pagina_final || 0, 'PáginasLidas': r.paginas_lidas || 0, Local: r.local || '',
       Humor: r.humor || '', Clima: r.clima || '', 'Distrações': r.distracoes || '',
-      Observações: r.observacoes || ''
+      Observações: r.observacoes || '',
+      CapituloInicial: r.capitulo_inicial ?? '', CapituloFinal: r.capitulo_final ?? '',
+      PercentualInicial: r.percentual_inicial ?? '', PercentualFinal: r.percentual_final ?? '',
+      AudioMinutoInicial: r.audio_minuto_inicial ?? '', AudioMinutoFinal: r.audio_minuto_final ?? ''
     };
   }
   function _paraMinutosDoDia(valor) {
@@ -144,9 +147,25 @@ const API = (() => {
     return !!((l.obra || '').toString().trim()) && (Number(l.volume_total) || 0) > 1;
   }
   function _chaveObra(l) { return (l.obra || '').toString().trim().toLowerCase(); }
-  // Lista de "livros concluídos" já colapsada: livro comum finalizado = 1;
-  // obra em volumes completa = 1 (data = término do último volume).
-  function _concluidosColapsados(livrosRaw) {
+  // Lista de "livros concluídos" já colapsada (Etapa 2: por CICLO).
+  // Regra: conta cada ciclo finalizado no ano do seu data_termino; obra em
+  // volumes conta 1 por ciclo completo (todos os volumes finalizados
+  // naquele ciclo, data = término do último volume). Assim, começar uma
+  // releitura NÃO apaga a conclusão anterior das estatísticas do ano dela,
+  // e concluir a releitura conta no ano da nova conclusão — sem duplicar o
+  // ciclo atual, porque a fonte é `leituras`, não o status de `livros`.
+  // Sem ciclos carregados (ciclosPorLivro nulo) ou livro sem leitura
+  // registrada, cai na regra antiga (status/data_termino de `livros`).
+  // Com 1 ciclo por livro (dados atuais), o resultado é idêntico ao de antes.
+  function _ciclosConcluidosDoLivro(l, ciclosPorLivro) {
+    if (ciclosPorLivro && l.id && Object.prototype.hasOwnProperty.call(ciclosPorLivro, l.id)) {
+      return (ciclosPorLivro[l.id] || []).filter((c) => c.status === 'Finalizado');
+    }
+    return l.status === 'Finalizado'
+      ? [{ ciclo_numero: 1, status: 'Finalizado', data_termino: l.data_termino || null }]
+      : [];
+  }
+  function _concluidosColapsados(livrosRaw, ciclosPorLivro) {
     const concluidos = [];
     const obras = {};
     (livrosRaw || []).forEach((l) => {
@@ -156,39 +175,70 @@ const API = (() => {
         obras[chave].push(l);
         return;
       }
-      if (l.status !== 'Finalizado') return;
-      concluidos.push({
-        titulo: l.titulo || '', autor: l.autor || '', editora: l.editora || '',
-        genero: l.genero || '', subgenero: (l.subgenero || '').toString().trim(),
-        numPag: Number(l.numero_paginas) || 0,
-        dataTermino: l.data_termino ? parseDataLocal(l.data_termino) : null
+      _ciclosConcluidosDoLivro(l, ciclosPorLivro).forEach((ciclo) => {
+        concluidos.push({
+          titulo: l.titulo || '', autor: l.autor || '', editora: l.editora || '',
+          genero: l.genero || '', subgenero: (l.subgenero || '').toString().trim(),
+          numPag: Number(l.numero_paginas) || 0,
+          dataTermino: ciclo.data_termino ? parseDataLocal(ciclo.data_termino) : null
+        });
       });
     });
     Object.values(obras).forEach((volumes) => {
       const total = Math.max(...volumes.map((v) => Number(v.volume_total) || 0));
       const numeros = new Set(volumes.map((v) => Number(v.volume_numero) || 0));
-      const completa = total > 1 && numeros.size >= total
-        && volumes.every((v) => v.status === 'Finalizado');
-      if (!completa) return;
-      const datas = volumes.map((v) => v.data_termino ? parseDataLocal(v.data_termino) : null);
-      const dataTermino = datas.every((d) => d && !isNaN(d.getTime()))
-        ? new Date(Math.max(...datas.map((d) => d.getTime()))) : null;
-      const ultimo = volumes.slice().sort((a, b) => (Number(a.volume_numero) || 0) - (Number(b.volume_numero) || 0)).pop();
-      concluidos.push({
-        titulo: (ultimo.obra || ultimo.titulo || '').toString().trim(),
-        autor: ultimo.autor || '', editora: ultimo.editora || '',
-        genero: ultimo.genero || '', subgenero: (ultimo.subgenero || '').toString().trim(),
-        numPag: volumes.reduce((soma, v) => soma + (Number(v.numero_paginas) || 0), 0),
-        dataTermino
+      if (!(total > 1 && numeros.size >= total)) return;
+      const ciclosPorVolume = volumes.map((v) => _ciclosConcluidosDoLivro(v, ciclosPorLivro));
+      const numerosCiclo = new Set();
+      ciclosPorVolume.forEach((ciclos) => ciclos.forEach((c) => numerosCiclo.add(Number(c.ciclo_numero) || 1)));
+      numerosCiclo.forEach((numeroCiclo) => {
+        const doCiclo = ciclosPorVolume.map((ciclos) =>
+          ciclos.find((c) => (Number(c.ciclo_numero) || 1) === numeroCiclo));
+        if (doCiclo.some((c) => !c)) return; // ciclo incompleto: não conta
+        const datas = doCiclo.map((c) => c.data_termino ? parseDataLocal(c.data_termino) : null);
+        const dataTermino = datas.every((d) => d && !isNaN(d.getTime()))
+          ? new Date(Math.max(...datas.map((d) => d.getTime()))) : null;
+        const ultimo = volumes.slice().sort((a, b) => (Number(a.volume_numero) || 0) - (Number(b.volume_numero) || 0)).pop();
+        concluidos.push({
+          titulo: (ultimo.obra || ultimo.titulo || '').toString().trim(),
+          autor: ultimo.autor || '', editora: ultimo.editora || '',
+          genero: ultimo.genero || '', subgenero: (ultimo.subgenero || '').toString().trim(),
+          numPag: volumes.reduce((soma, v) => soma + (Number(v.numero_paginas) || 0), 0),
+          dataTermino
+        });
       });
     });
     return concluidos;
   }
+  // Mapa livro_id -> ciclos (leituras), ligando ciclos antigos pela obra.
+  // Se a leitura falhar, devolve null e as estatísticas usam a regra antiga.
+  async function _ciclosPorLivro() {
+    try {
+      const [obrasR, leiturasR] = await Promise.all([
+        sb.from('obras').select('id,livro_origem_id'),
+        sb.from('leituras').select('obra_id,livro_id,ciclo_numero,status,data_termino')
+      ]);
+      if (obrasR.error || leiturasR.error) return null;
+      const livroDaObra = {};
+      (obrasR.data || []).forEach((o) => { livroDaObra[o.id] = o.livro_origem_id; });
+      const mapa = {};
+      (leiturasR.data || []).forEach((le) => {
+        const livroID = le.livro_id || livroDaObra[le.obra_id];
+        if (!livroID) return;
+        if (!mapa[livroID]) mapa[livroID] = [];
+        mapa[livroID].push(le);
+      });
+      return mapa;
+    } catch (e) {
+      console.warn('Ciclos de leitura não carregados p/ estatísticas:', e);
+      return null;
+    }
+  }
   // Conta concluídos num ano (e mês, se dado). Sem data de término conta no
   // ano corrente, como o app já fazia. ano=null conta todos os tempos.
-  function _contarConcluidos(livrosRaw, ano, mes) {
+  function _contarConcluidos(livrosRaw, ano, mes, ciclosPorLivro) {
     const anoCorrente = new Date().getFullYear();
-    return _concluidosColapsados(livrosRaw).filter((c) => {
+    return _concluidosColapsados(livrosRaw, ciclosPorLivro).filter((c) => {
       if (ano === null || ano === undefined) return true;
       if (!c.dataTermino || isNaN(c.dataTermino.getTime())) {
         return ano === anoCorrente && (mes === null || mes === undefined);
@@ -220,7 +270,7 @@ const API = (() => {
       });
       const total = c.totalInformado || livros.length;
       const lidos = livros.filter((l) => l.status === 'Finalizado').length;
-      const atual = livros.find((l) => l.status === 'Lendo') || null;
+      const atual = livros.find((l) => l.status === 'Lendo' || l.status === 'Relendo') || null;
       // Próximo da fila: menor número ainda não finalizado (o "lendo" é o atual).
       const proximo = atual || livros.find((l) => l.status !== 'Finalizado') || null;
       // Faltantes: números de 1..total sem livro registrado (só com total informado).
@@ -234,7 +284,7 @@ const API = (() => {
       } : null;
       return {
         nome: c.nome, registrados: livros.length, lidos,
-        lendo: livros.filter((l) => l.status === 'Lendo').length,
+        lendo: livros.filter((l) => l.status === 'Lendo' || l.status === 'Relendo').length,
         total, totalInformado: c.totalInformado,
         paginas: c.paginas, paginasLidas: c.paginasLidas,
         atual: resumo(atual), proximo: resumo(proximo), faltantes,
@@ -383,6 +433,15 @@ const API = (() => {
   // a identidade bibliográfica completa e a procedência do exemplar.
   // Campos de catalogação só são sobrescritos quando vêm em
   // `book.catalogacao` (edição parcial, ex.: nota pelas estrelas, preserva).
+  // Número opcional do progresso fiel: ''/null/ inválido -> null (nunca 0
+  // inventado); percentual é limitado a 0–100.
+  function _numOuNull(valor, opcoes = {}) {
+    if (valor === '' || valor === null || valor === undefined) return null;
+    const n = Number(valor);
+    if (!Number.isFinite(n) || n < 0) return null;
+    if (opcoes.percentual) return Math.min(100, n);
+    return opcoes.inteiro ? Math.round(n) : n;
+  }
   function _parseCoautores(valor) {
     if (Array.isArray(valor)) {
       return valor.filter(c => c && (c.nome || '').toString().trim())
@@ -428,13 +487,25 @@ const API = (() => {
     }
     let { data: leitura } = await sb.from('leituras').select('*').eq('livro_id', livro.id).maybeSingle();
     if (!leitura) {
+      const { data: ciclosExistentes } = await sb.from('leituras')
+        .select('ciclo_numero').eq('obra_id', obra.id);
+      const proximoCiclo = Math.max(0, ...(ciclosExistentes || []).map(r => Number(r.ciclo_numero) || 0)) + 1;
       leitura = await _inserirOuBuscar('leituras', {
         obra_id: obra.id, edicao_id: edicao.id, exemplar_id: exemplar.id,
-        livro_id: livro.id, ciclo_numero: 1, status: livro.status,
+        livro_id: livro.id, ciclo_numero: proximoCiclo, status: livro.status,
         data_inicio: livro.data_inicio, data_termino: livro.data_termino,
         nota: livro.nota, avaliacao: livro.avaliacao,
         paginas_lidas: livro.paginas_lidas || 0
       }, 'livro_id', livro.id);
+      try {
+        if (leitura.data_inicio) await _registrarEventoSeNovo(leitura.id, livro.id, 'inicio', leitura.data_inicio);
+        if (leitura.status === 'Finalizado' && leitura.data_termino) {
+          await _registrarEventoSeNovo(leitura.id, livro.id, 'termino', leitura.data_termino, { nota: leitura.nota });
+        }
+        if (leitura.status === 'Abandonado') {
+          await _registrarEventoSeNovo(leitura.id, livro.id, 'abandono', leitura.data_termino || formatDataLocal(new Date()));
+        }
+      } catch (e) { console.warn('Eventos iniciais não registrados:', e); }
     }
     return { obra, edicao, exemplar, leitura };
   }
@@ -467,6 +538,10 @@ const API = (() => {
     if (tem('ilustrador')) edicaoPatch.ilustrador = cat.ilustrador || null;
     if (tem('organizador')) edicaoPatch.organizador = cat.organizador || null;
     if (tem('coautores')) edicaoPatch.coautores = _parseCoautores(cat.coautores);
+    if (tem('paginaInicialReal')) edicaoPatch.pagina_inicial_real = _numOuNull(cat.paginaInicialReal, { inteiro: true });
+    if (tem('paginaFinalReal')) edicaoPatch.pagina_final_real = _numOuNull(cat.paginaFinalReal, { inteiro: true });
+    if (tem('totalCapitulos')) edicaoPatch.total_capitulos = _numOuNull(cat.totalCapitulos, { inteiro: true });
+    if (tem('duracaoAudioMin')) edicaoPatch.duracao_audio_min = _numOuNull(cat.duracaoAudioMin);
     r = await sb.from('edicoes').update(edicaoPatch).eq('id', camadas.edicao.id);
     if (r.error) throw new Error(r.error.message);
 
@@ -487,12 +562,34 @@ const API = (() => {
     r = await sb.from('exemplares').update(exemplarPatch).eq('id', camadas.exemplar.id);
     if (r.error) throw new Error(r.error.message);
 
-    r = await sb.from('leituras').update({
+    const leituraAntes = camadas.leitura;
+    const leituraPatch = {
       status: livro.status, data_inicio: livro.data_inicio, data_termino: livro.data_termino,
-      nota: livro.nota, avaliacao: livro.avaliacao, paginas_lidas: livro.paginas_lidas || 0,
-      updated_at: agora
-    }).eq('id', camadas.leitura.id);
+      nota: livro.nota, avaliacao: livro.avaliacao, updated_at: agora
+    };
+    // Páginas de `livros` são acumuladas de todos os ciclos; só o ciclo 1
+    // as espelha. Ciclos de releitura têm páginas próprias (ver sessões).
+    if ((Number(leituraAntes.ciclo_numero) || 1) <= 1) {
+      leituraPatch.paginas_lidas = livro.paginas_lidas || 0;
+    }
+    if (tem('capituloAtual')) leituraPatch.capitulo_atual = _numOuNull(cat.capituloAtual, { inteiro: true });
+    if (tem('percentualAtual')) leituraPatch.percentual_atual = _numOuNull(cat.percentualAtual, { percentual: true });
+    if (tem('audioMinutoAtual')) leituraPatch.audio_minuto_atual = _numOuNull(cat.audioMinutoAtual);
+    r = await sb.from('leituras').update(leituraPatch).eq('id', leituraAntes.id);
     if (r.error) throw new Error(r.error.message);
+    // Mudança de status vinda do formulário também vira evento do ciclo
+    // (os botões do painel criam o evento na própria transição).
+    if (leituraAntes.status !== livro.status) {
+      const tipoEvento = { 'Lendo': leituraAntes.status === 'Pausado' || leituraAntes.status === 'Abandonado' ? 'retomada' : 'inicio',
+        'Relendo': 'releitura', 'Pausado': 'pausa', 'Abandonado': 'abandono', 'Finalizado': 'termino' }[livro.status];
+      if (tipoEvento) {
+        const dataEvento = (tipoEvento === 'termino' || tipoEvento === 'abandono')
+          ? (livro.data_termino || formatDataLocal(new Date()))
+          : (livro.data_inicio || formatDataLocal(new Date()));
+        await _registrarEventoSeNovo(leituraAntes.id, livroID, tipoEvento, dataEvento,
+          { nota: tipoEvento === 'termino' ? livro.nota : null });
+      }
+    }
     return camadas;
   }
   async function _obraDoLivro(livroID) {
@@ -501,16 +598,52 @@ const API = (() => {
     const camadas = await _garantirCamadas(livro);
     return { livro, ...camadas };
   }
+  async function _registrarEventoSeNovo(leituraID, livroID, tipo, data, extras = {}) {
+    // Pausa/retomada podem se repetir no mesmo dia: sempre registram.
+    if (tipo === 'pausa' || tipo === 'retomada') extras = { ...extras, sempre: true };
+    const { data: existentes } = extras.sempre ? { data: [] } : await sb.from('eventos_leitura')
+      .select('id').eq('leitura_id', leituraID).eq('tipo', tipo)
+      .eq('data', data || formatDataLocal(new Date()));
+    if (existentes && existentes.length) return existentes[0];
+    const { data: evento, error } = await sb.from('eventos_leitura').insert({
+      leitura_id: leituraID, livro_id: livroID, tipo,
+      data: data || formatDataLocal(new Date()),
+      motivo: extras.motivo || null,
+      nota: (extras.nota !== '' && extras.nota != null) ? Number(extras.nota) : null,
+      observacao: extras.observacao || null
+    }).select('*').single();
+    if (error) throw new Error(error.message);
+    return evento;
+  }
   async function catalogacaoDoLivro(livroID) {
     const { obra } = await _obraDoLivro(livroID);
     await _sincronizarCatalogacao(livroID, {});
-    const [edicoesR, leiturasR, emprestimosR] = await Promise.all([
+    const [edicoesR, leiturasR, emprestimosR, conteudosR, eventosR, sessaoR] = await Promise.all([
       sb.from('edicoes').select('*').eq('obra_id', obra.id).order('created_at'),
       sb.from('leituras').select('*').eq('obra_id', obra.id).order('ciclo_numero'),
-      sb.from('emprestimos').select('*').eq('livro_id', livroID).neq('status', 'Devolvido')
+      sb.from('emprestimos').select('*').eq('livro_id', livroID).neq('status', 'Devolvido'),
+      sb.from('conteudos').select('*').eq('obra_id', obra.id),
+      sb.from('eventos_leitura').select('*').eq('livro_id', livroID),
+      sb.from('sessoes').select('*').eq('livro_id', livroID)
+        .order('data', { ascending: false }).order('hora_inicio', { ascending: false }).limit(1)
     ]);
     if (edicoesR.error) throw new Error(edicoesR.error.message);
     if (leiturasR.error) throw new Error(leiturasR.error.message);
+    if (conteudosR.error) throw new Error(conteudosR.error.message);
+    if (eventosR.error) throw new Error(eventosR.error.message);
+    // Conteúdos: ordem/página, sem número no fim. Eventos: cronológicos.
+    const conteudos = (conteudosR.data || []).slice().sort((a, b) => {
+      const oa = a.ordem != null ? Number(a.ordem) : Infinity;
+      const ob = b.ordem != null ? Number(b.ordem) : Infinity;
+      if (oa !== ob) return oa - ob;
+      const pa = a.pagina_inicial != null ? Number(a.pagina_inicial) : Infinity;
+      const pb = b.pagina_inicial != null ? Number(b.pagina_inicial) : Infinity;
+      if (pa !== pb) return pa - pb;
+      return String(a.created_at || '').localeCompare(String(b.created_at || ''));
+    });
+    const eventos = (eventosR.data || []).slice().sort((a, b) =>
+      String(a.data || '9999').localeCompare(String(b.data || '9999'))
+      || String(a.created_at || '').localeCompare(String(b.created_at || '')));
     const edicoes = edicoesR.data || [];
     let exemplares = [];
     if (edicoes.length) {
@@ -521,6 +654,8 @@ const API = (() => {
     }
     return {
       obra, edicoes, exemplares, leituras: leiturasR.data || [],
+      conteudos, eventos,
+      ultimaSessao: (sessaoR.data && sessaoR.data[0]) || null,
       emprestimosAtivos: emprestimosR.data || []
     };
   }
@@ -533,6 +668,10 @@ const API = (() => {
       tradutor: e.tradutor || null, ilustrador: e.ilustrador || null,
       organizador: e.organizador || null, coautores: _parseCoautores(e.coautores),
       numero_paginas: Number(e.numeroPaginas) || null, formato: e.formato || null,
+      pagina_inicial_real: _numOuNull(e.paginaInicialReal, { inteiro: true }),
+      pagina_final_real: _numOuNull(e.paginaFinalReal, { inteiro: true }),
+      total_capitulos: _numOuNull(e.totalCapitulos, { inteiro: true }),
+      duracao_audio_min: _numOuNull(e.duracaoAudioMin),
       url_capa: e.urlCapa || null
     }).select('*').single();
     if (error) throw new Error(error.message);
@@ -586,7 +725,262 @@ const API = (() => {
       avaliacao: l.avaliacao || null, paginas_lidas: Number(l.paginasLidas) || 0
     }).select('*').single();
     if (error) throw new Error(error.message);
+    try {
+      if (data.data_inicio) await _registrarEventoSeNovo(data.id, dados.livroID, 'inicio', data.data_inicio);
+      if (data.status === 'Finalizado' && data.data_termino) {
+        await _registrarEventoSeNovo(data.id, dados.livroID, 'termino', data.data_termino, { nota: data.nota });
+      }
+      if (data.status === 'Abandonado') {
+        await _registrarEventoSeNovo(data.id, dados.livroID, 'abandono', data.data_termino || formatDataLocal(new Date()));
+      }
+    } catch (e) { console.warn('Eventos do ciclo manual não registrados:', e); }
     return { status: 'ok', leitura: data };
+  }
+
+  async function atualizarEdicao(dados) {
+    const { obra } = await _obraDoLivro(dados.livroID);
+    const { data: existente } = await sb.from('edicoes').select('*').eq('id', dados.id).maybeSingle();
+    if (!existente || existente.obra_id !== obra.id) throw new Error('Edição não pertence a esta obra');
+    const e = dados.edicao || {};
+    const patch = { updated_at: new Date().toISOString() };
+    const tem = (k) => Object.prototype.hasOwnProperty.call(e, k);
+    if (tem('editora')) patch.editora = e.editora || null;
+    if (tem('ano')) patch.ano = e.ano || null;
+    if (tem('edicao')) patch.edicao = e.edicao || null;
+    if (tem('isbn')) patch.isbn = e.isbn || null;
+    if (tem('idioma')) patch.idioma = e.idioma || null;
+    if (tem('tradutor')) patch.tradutor = e.tradutor || null;
+    if (tem('ilustrador')) patch.ilustrador = e.ilustrador || null;
+    if (tem('organizador')) patch.organizador = e.organizador || null;
+    if (tem('coautores')) patch.coautores = _parseCoautores(e.coautores);
+    if (tem('numeroPaginas')) patch.numero_paginas = Number(e.numeroPaginas) || null;
+    if (tem('formato')) patch.formato = e.formato || null;
+    if (tem('paginaInicialReal')) patch.pagina_inicial_real = _numOuNull(e.paginaInicialReal, { inteiro: true });
+    if (tem('paginaFinalReal')) patch.pagina_final_real = _numOuNull(e.paginaFinalReal, { inteiro: true });
+    if (tem('totalCapitulos')) patch.total_capitulos = _numOuNull(e.totalCapitulos, { inteiro: true });
+    if (tem('duracaoAudioMin')) patch.duracao_audio_min = _numOuNull(e.duracaoAudioMin);
+    if (patch.pagina_inicial_real != null && patch.pagina_final_real != null
+        && patch.pagina_final_real < patch.pagina_inicial_real) {
+      throw new Error('Página final do miolo menor que a inicial');
+    }
+    const { data, error } = await sb.from('edicoes').update(patch).eq('id', dados.id).select('*').single();
+    if (error) throw new Error(error.message);
+    return { status: 'ok', edicao: data };
+  }
+  async function atualizarProgressoLeitura(dados) {
+    const { obra, leitura } = await _obraDoLivro(dados.livroID);
+    let alvo = leitura;
+    if (dados.leituraID && dados.leituraID !== leitura.id) {
+      const { data: outra } = await sb.from('leituras').select('*').eq('id', dados.leituraID).maybeSingle();
+      if (!outra || outra.obra_id !== obra.id) throw new Error('Leitura não pertence a esta obra');
+      alvo = outra;
+    }
+    const pr = dados.progresso || {};
+    const patch = { updated_at: new Date().toISOString() };
+    const tem = (k) => Object.prototype.hasOwnProperty.call(pr, k);
+    if (tem('capituloAtual')) patch.capitulo_atual = _numOuNull(pr.capituloAtual, { inteiro: true });
+    if (tem('percentualAtual')) patch.percentual_atual = _numOuNull(pr.percentualAtual, { percentual: true });
+    if (tem('audioMinutoAtual')) patch.audio_minuto_atual = _numOuNull(pr.audioMinutoAtual);
+    if (tem('paginasLidas')) patch.paginas_lidas = Number(pr.paginasLidas) || 0;
+    if (tem('nota')) patch.nota = (pr.nota !== '' && pr.nota != null) ? Number(pr.nota) : null;
+    const { data, error } = await sb.from('leituras').update(patch).eq('id', alvo.id).select('*').single();
+    if (error) throw new Error(error.message);
+    // Nota do ciclo atual também é a nota da ficha.
+    if (tem('nota') && alvo.id === leitura.id) {
+      await sb.from('livros').update({ nota: patch.nota, ultima_atualizacao: new Date().toISOString() })
+        .eq('id', dados.livroID);
+    }
+    return { status: 'ok', leitura: data };
+  }
+
+  // ========== CICLOS: TRANSIÇÕES E EVENTOS (Etapa 2, ideia 3) ==========
+  // O ciclo ATUAL é a leitura com livro_id preenchido; `livros` espelha o
+  // status/datas/nota dele. Recomeçar cria o ciclo seguinte, move o
+  // ponteiro livro_id para ele e preserva o ciclo anterior intacto
+  // (status, datas e nota), que segue contando nas estatísticas.
+  async function transicaoLeitura(dados) {
+    const livroID = dados.livroID;
+    const { livro, obra, edicao, exemplar, leitura: atual } = await _obraDoLivro(livroID);
+    const data = dados.data || formatDataLocal(new Date());
+    const agora = new Date().toISOString();
+    const tipo = dados.tipo;
+    const statusAtual = atual.status || livro.status || 'Quero ler';
+    const jaConcluiuAntes = async () => {
+      const { data: ciclos } = await sb.from('leituras').select('status').eq('obra_id', obra.id);
+      return (ciclos || []).some((c) => c.status === 'Finalizado');
+    };
+
+    if (tipo === 'recomecar') {
+      if (statusAtual !== 'Finalizado' && statusAtual !== 'Abandonado') {
+        throw new Error('Só dá para recomeçar um ciclo finalizado ou abandonado (status atual: ' + statusAtual + ')');
+      }
+      const { data: existentes } = await sb.from('leituras').select('ciclo_numero').eq('obra_id', obra.id);
+      const ciclo = Math.max(0, ...(existentes || []).map(r => Number(r.ciclo_numero) || 0)) + 1;
+      const novoStatus = (await jaConcluiuAntes()) ? 'Relendo' : 'Lendo';
+      const { data: nova, error: eNova } = await sb.from('leituras').insert({
+        obra_id: obra.id, edicao_id: atual.edicao_id || edicao.id,
+        exemplar_id: atual.exemplar_id || exemplar.id, livro_id: null,
+        ciclo_numero: ciclo, status: novoStatus, data_inicio: data,
+        data_termino: null, nota: null, avaliacao: null, paginas_lidas: 0
+      }).select('*').single();
+      if (eNova) throw new Error(eNova.message);
+      // Move o ponteiro do ciclo atual (livro_id único) para o novo ciclo.
+      let r = await sb.from('leituras').update({ livro_id: null, updated_at: agora }).eq('id', atual.id);
+      if (r.error) throw new Error(r.error.message);
+      r = await sb.from('leituras').update({ livro_id: livroID, updated_at: agora }).eq('id', nova.id);
+      if (r.error) throw new Error(r.error.message);
+      // A ficha passa a espelhar o novo ciclo: nota nova em branco, sem
+      // término; páginas acumuladas de todos os ciclos são preservadas.
+      r = await sb.from('livros').update({
+        status: novoStatus, data_inicio: data, data_termino: null,
+        nota: null, avaliacao: '', ultima_atualizacao: agora
+      }).eq('id', livroID);
+      if (r.error) throw new Error(r.error.message);
+      const evento = await _registrarEventoSeNovo(nova.id, livroID, 'releitura', data,
+        { motivo: dados.motivo, observacao: dados.observacao });
+      return { status: 'ok', leitura: { ...nova, livro_id: livroID }, evento, livroStatus: novoStatus };
+    }
+
+    const regras = {
+      iniciar:   { de: ['Quero ler'], evento: 'inicio' },
+      pausar:    { de: ['Lendo', 'Relendo'], evento: 'pausa' },
+      retomar:   { de: ['Pausado', 'Abandonado'], evento: 'retomada' },
+      abandonar: { de: ['Quero ler', 'Lendo', 'Relendo', 'Pausado'], evento: 'abandono' },
+      concluir:  { de: ['Quero ler', 'Lendo', 'Relendo', 'Pausado', 'Abandonado'], evento: 'termino' }
+    };
+    const regra = regras[tipo];
+    if (!regra) throw new Error('Transição desconhecida: ' + tipo);
+    if (!regra.de.includes(statusAtual)) {
+      throw new Error('Não dá para ' + tipo + ' com status ' + statusAtual);
+    }
+    if (tipo === 'abandonar' && !(dados.motivo || '').toString().trim()) {
+      throw new Error('Informe o motivo do abandono');
+    }
+    let novoStatus;
+    if (tipo === 'iniciar' || tipo === 'retomar') {
+      novoStatus = ((Number(atual.ciclo_numero) || 1) > 1 && await jaConcluiuAntes()) ? 'Relendo' : 'Lendo';
+    } else if (tipo === 'pausar') novoStatus = 'Pausado';
+    else if (tipo === 'abandonar') novoStatus = 'Abandonado';
+    else novoStatus = 'Finalizado';
+
+    const leituraPatch = { status: novoStatus, updated_at: agora };
+    const livroPatch = { status: novoStatus, ultima_atualizacao: agora };
+    if (tipo === 'iniciar') {
+      leituraPatch.data_inicio = data; livroPatch.data_inicio = data;
+    }
+    if (tipo === 'retomar') {
+      if (!atual.data_inicio) { leituraPatch.data_inicio = data; livroPatch.data_inicio = data; }
+      leituraPatch.data_termino = null; livroPatch.data_termino = null;
+    }
+    if (tipo === 'concluir' || tipo === 'abandonar') {
+      leituraPatch.data_termino = data; livroPatch.data_termino = data;
+    }
+    const notaInformada = dados.nota !== '' && dados.nota != null;
+    if (tipo === 'concluir' && notaInformada) {
+      leituraPatch.nota = Number(dados.nota); livroPatch.nota = Number(dados.nota);
+    }
+    let r = await sb.from('leituras').update(leituraPatch).eq('id', atual.id);
+    if (r.error) throw new Error(r.error.message);
+    r = await sb.from('livros').update(livroPatch).eq('id', livroID);
+    if (r.error) throw new Error(r.error.message);
+    const evento = await _registrarEventoSeNovo(atual.id, livroID, regra.evento, data, {
+      motivo: dados.motivo, observacao: dados.observacao,
+      nota: tipo === 'concluir' ? (notaInformada ? Number(dados.nota) : atual.nota) : dados.nota
+    });
+    return { status: 'ok', leitura: { ...atual, ...leituraPatch }, evento, livroStatus: novoStatus };
+  }
+  // Evento manual no histórico (pode ser retroativo): registra na linha do
+  // tempo e completa datas/nota que estiverem faltando, mas NÃO muda o
+  // status atual — para mudar de estado, use transicaoLeitura (botões).
+  async function registrarEventoLeitura(dados) {
+    const { obra, leitura: atual } = await _obraDoLivro(dados.livroID);
+    let alvo = atual;
+    if (dados.leituraID && dados.leituraID !== atual.id) {
+      const { data: outra } = await sb.from('leituras').select('*').eq('id', dados.leituraID).maybeSingle();
+      if (!outra || outra.obra_id !== obra.id) throw new Error('Leitura não pertence a esta obra');
+      alvo = outra;
+    }
+    const tipos = ['inicio', 'pausa', 'retomada', 'abandono', 'termino', 'releitura'];
+    if (!tipos.includes(dados.tipoEvento)) throw new Error('Tipo de evento desconhecido');
+    const data = dados.data || formatDataLocal(new Date());
+    const { data: evento, error } = await sb.from('eventos_leitura').insert({
+      leitura_id: alvo.id, livro_id: dados.livroID, tipo: dados.tipoEvento, data,
+      motivo: dados.motivo || null,
+      nota: (dados.nota !== '' && dados.nota != null) ? Number(dados.nota) : null,
+      observacao: dados.observacao || null
+    }).select('*').single();
+    if (error) throw new Error(error.message);
+    const patch = {};
+    if ((dados.tipoEvento === 'inicio' || dados.tipoEvento === 'releitura') && !alvo.data_inicio) patch.data_inicio = data;
+    if ((dados.tipoEvento === 'termino' || dados.tipoEvento === 'abandono') && !alvo.data_termino) patch.data_termino = data;
+    if (dados.tipoEvento === 'termino' && alvo.nota == null && dados.nota !== '' && dados.nota != null) patch.nota = Number(dados.nota);
+    if (Object.keys(patch).length) {
+      patch.updated_at = new Date().toISOString();
+      await sb.from('leituras').update(patch).eq('id', alvo.id);
+      if (alvo.id === atual.id) {
+        const livroPatch = { ultima_atualizacao: patch.updated_at };
+        if (patch.data_inicio) livroPatch.data_inicio = patch.data_inicio;
+        if (patch.data_termino) livroPatch.data_termino = patch.data_termino;
+        if (patch.nota != null) livroPatch.nota = patch.nota;
+        await sb.from('livros').update(livroPatch).eq('id', dados.livroID);
+      }
+    }
+    return { status: 'ok', evento };
+  }
+  async function excluirEventoLeitura(dados) {
+    const { error } = await sb.from('eventos_leitura').delete().eq('id', dados.id);
+    if (error) throw new Error(error.message);
+    return { status: 'ok' };
+  }
+
+  // ========== CONTEÚDOS: COLETÂNEAS / OBRAS COMPLETAS (ideia 2) ==========
+  // Marcar conteúdo como lido NÃO altera status nem páginas do livro:
+  // leitura parcial registrada com honestidade, à parte do ciclo.
+  function _patchConteudo(c) {
+    const patch = {};
+    const tem = (k) => Object.prototype.hasOwnProperty.call(c || {}, k);
+    if (tem('titulo')) patch.titulo = (c.titulo || '').toString().trim();
+    if (tem('autor')) patch.autor = c.autor || null;
+    if (tem('ordem')) patch.ordem = _numOuNull(c.ordem, { inteiro: true });
+    if (tem('paginaInicial')) patch.pagina_inicial = _numOuNull(c.paginaInicial, { inteiro: true });
+    if (tem('paginaFinal')) patch.pagina_final = _numOuNull(c.paginaFinal, { inteiro: true });
+    if (tem('lido')) patch.lido = !!c.lido;
+    if (tem('dataLeitura')) patch.data_leitura = c.dataLeitura || null;
+    if (tem('nota')) patch.nota = (c.nota !== '' && c.nota != null) ? Number(c.nota) : null;
+    if (tem('observacao')) patch.observacao = c.observacao || null;
+    return patch;
+  }
+  async function adicionarConteudo(dados) {
+    const { obra } = await _obraDoLivro(dados.livroID);
+    const patch = _patchConteudo(dados.conteudo || {});
+    if (!patch.titulo) throw new Error('Informe o título do conteúdo');
+    if (patch.lido && !patch.data_leitura) patch.data_leitura = formatDataLocal(new Date());
+    const { data, error } = await sb.from('conteudos')
+      .insert({ obra_id: obra.id, livro_id: dados.livroID, ...patch })
+      .select('*').single();
+    if (error) throw new Error(error.message);
+    return { status: 'ok', conteudo: data };
+  }
+  async function atualizarConteudo(dados) {
+    const { obra } = await _obraDoLivro(dados.livroID);
+    const { data: existente } = await sb.from('conteudos').select('*').eq('id', dados.id).maybeSingle();
+    if (!existente || existente.obra_id !== obra.id) throw new Error('Conteúdo não pertence a esta obra');
+    const patch = { ..._patchConteudo(dados.conteudo || {}), updated_at: new Date().toISOString() };
+    if (patch.titulo !== undefined && !patch.titulo) throw new Error('Informe o título do conteúdo');
+    if (patch.lido === true && !existente.data_leitura && !patch.data_leitura) {
+      patch.data_leitura = formatDataLocal(new Date());
+    }
+    const { data, error } = await sb.from('conteudos').update(patch).eq('id', dados.id).select('*').single();
+    if (error) throw new Error(error.message);
+    return { status: 'ok', conteudo: data };
+  }
+  async function excluirConteudo(dados) {
+    const { obra } = await _obraDoLivro(dados.livroID);
+    const { data: existente } = await sb.from('conteudos').select('id,obra_id').eq('id', dados.id).maybeSingle();
+    if (!existente || existente.obra_id !== obra.id) throw new Error('Conteúdo não pertence a esta obra');
+    const { error } = await sb.from('conteudos').delete().eq('id', dados.id);
+    if (error) throw new Error(error.message);
+    return { status: 'ok' };
   }
 
   // ========== SESSÕES ==========
@@ -607,6 +1001,22 @@ const API = (() => {
       }
     }
     return tempoMinutos;
+  }
+  // Campos opcionais do progresso fiel da sessão (capítulo/percentual/
+  // minuto do audiobook). Não entram no cálculo de páginas/tempo.
+  function _camposFieisSessao(sessao, existente) {
+    const tem = (k) => Object.prototype.hasOwnProperty.call(sessao || {}, k);
+    const valor = (chaveNova, chaveBanco, opcoes) => tem(chaveNova)
+      ? _numOuNull(sessao[chaveNova], opcoes)
+      : (existente ? (existente[chaveBanco] ?? null) : null);
+    return {
+      capitulo_inicial: valor('capituloInicial', 'capitulo_inicial', { inteiro: true }),
+      capitulo_final: valor('capituloFinal', 'capitulo_final', { inteiro: true }),
+      percentual_inicial: valor('percentualInicial', 'percentual_inicial', { percentual: true }),
+      percentual_final: valor('percentualFinal', 'percentual_final', { percentual: true }),
+      audio_minuto_inicial: valor('audioMinutoInicial', 'audio_minuto_inicial', {}),
+      audio_minuto_final: valor('audioMinutoFinal', 'audio_minuto_final', {})
+    };
   }
   async function adicionarSessao(sessao) {
     if (!sessao.livroID) throw new Error('Livro não selecionado');
@@ -629,7 +1039,8 @@ const API = (() => {
       livro_id: sessao.livroID, data: sessao.data, hora_inicio: horaInicio, hora_fim: horaFim,
       tempo: tempoMinutos, pagina_inicial: pagInicial, pagina_final: pagFinal, paginas_lidas: paginasLidas,
       local: sessao.local || '', humor: sessao.humor || '', clima: sessao.clima || '',
-      distracoes: sessao.distracoes || '', observacoes: sessao.observacoes || ''
+      distracoes: sessao.distracoes || '', observacoes: sessao.observacoes || '',
+      ..._camposFieisSessao(sessao, null)
     };
     const { data, error } = await sb.from('sessoes').insert(row).select('id').single();
     if (error) throw new Error(error.message);
@@ -657,7 +1068,8 @@ const API = (() => {
       pagina_final: pagFinal, paginas_lidas: paginasLidas, local: novosDados.local || existente.local || '',
       humor: novosDados.humor || existente.humor || '', clima: novosDados.clima || existente.clima || '',
       distracoes: novosDados.distracoes || existente.distracoes || '',
-      observacoes: novosDados.observacoes || existente.observacoes || ''
+      observacoes: novosDados.observacoes || existente.observacoes || '',
+      ..._camposFieisSessao(novosDados, existente)
     };
     const { error } = await sb.from('sessoes').update(row).eq('id', id);
     if (error) throw new Error(error.message);
@@ -700,7 +1112,7 @@ const API = (() => {
     return { pagina: Number.isFinite(n) ? n : null };
   }
   async function _recalcularProgressoLivro(livroID, opcoes = {}) {
-    const { data: sessoes, error } = await sb.from('sessoes').select('paginas_lidas,data').eq('livro_id', livroID);
+    const { data: sessoes, error } = await sb.from('sessoes').select('paginas_lidas,data,hora_inicio,capitulo_final,percentual_final,audio_minuto_final,pagina_final').eq('livro_id', livroID);
     if (error) throw new Error(error.message);
     let totalSessoes = 0; let dataUltimaSessao = null;
     (sessoes || []).forEach((s) => {
@@ -724,15 +1136,19 @@ const API = (() => {
 
     const totalPag = Number(livro.numero_paginas) || 0;
     const statusAtual = livro.status;
-    if (totalPag > 0 && novoTotal >= totalPag && statusAtual !== 'Finalizado') {
+    // Pausado/Abandonado/Relendo são estados explícitos do ciclo (botões do
+    // painel): sessão registrada não os sobrescreve — em especial, as
+    // páginas acumuladas de ciclos anteriores não "refinalizam" a releitura.
+    const estadoExplicito = ['Pausado', 'Abandonado', 'Relendo'].includes(statusAtual);
+    if (!estadoExplicito && totalPag > 0 && novoTotal >= totalPag && statusAtual !== 'Finalizado') {
       updates.status = 'Finalizado';
       if (!livro.data_termino) {
         const dataTerminoAuto = dataUltimaSessao || new Date();
         updates.data_termino = formatDataLocal(dataTerminoAuto);
       }
-    } else if (novoTotal > 0 && statusAtual === 'Quero ler') {
+    } else if (!estadoExplicito && novoTotal > 0 && statusAtual === 'Quero ler') {
       updates.status = 'Lendo';
-    } else if (novoTotal === 0 && statusAtual === 'Lendo') {
+    } else if (!estadoExplicito && novoTotal === 0 && statusAtual === 'Lendo') {
       updates.status = 'Quero ler';
     }
 
@@ -741,11 +1157,42 @@ const API = (() => {
     // Leitura primária acompanha o progresso (sem quebrar a sessão se a
     // camada ainda não existir para este livro).
     try {
-      const leituraPatch = { paginas_lidas: novoTotal, updated_at: new Date().toISOString() };
-      if (updates.status) leituraPatch.status = updates.status;
-      if (updates.data_termino) leituraPatch.data_termino = updates.data_termino;
-      await sb.from('leituras').update(leituraPatch).eq('livro_id', livroID);
-    } catch (e) { console.warn('Leitura primária não sincronizada:', e); }
+      const { data: leituraAtual } = await sb.from('leituras')
+        .select('id,ciclo_numero,data_inicio').eq('livro_id', livroID).maybeSingle();
+      if (leituraAtual) {
+        const leituraPatch = { updated_at: new Date().toISOString() };
+        if ((Number(leituraAtual.ciclo_numero) || 1) <= 1) {
+          leituraPatch.paginas_lidas = novoTotal;
+        } else if (leituraAtual.data_inicio) {
+          // Páginas do ciclo de releitura: sessões a partir do início dele.
+          leituraPatch.paginas_lidas = (sessoes || [])
+            .filter((sess) => sess.data && sess.data >= leituraAtual.data_inicio)
+            .reduce((soma, sess) => soma + (Number(sess.paginas_lidas) || 0), 0);
+        }
+        if (updates.status) leituraPatch.status = updates.status;
+        if (updates.data_termino) leituraPatch.data_termino = updates.data_termino;
+        // Progresso fiel: capítulo/percentual/minuto da sessão mais recente
+        // que os informou vira o "atual" do ciclo.
+        const ordenadas = (sessoes || []).slice().sort((a, b) =>
+          String(a.data || '').localeCompare(String(b.data || ''))
+          || String(a.hora_inicio || '').localeCompare(String(b.hora_inicio || '')));
+        for (let i = ordenadas.length - 1; i >= 0; i--) {
+          const sess = ordenadas[i];
+          if (sess.capitulo_final != null || sess.percentual_final != null || sess.audio_minuto_final != null) {
+            if (sess.capitulo_final != null) leituraPatch.capitulo_atual = sess.capitulo_final;
+            if (sess.percentual_final != null) leituraPatch.percentual_atual = sess.percentual_final;
+            if (sess.audio_minuto_final != null) leituraPatch.audio_minuto_atual = sess.audio_minuto_final;
+            break;
+          }
+        }
+        await sb.from('leituras').update(leituraPatch).eq('id', leituraAtual.id);
+        if (updates.status === 'Finalizado') {
+          await _registrarEventoSeNovo(leituraAtual.id, livroID, 'termino',
+            updates.data_termino || livro.data_termino || formatDataLocal(new Date()),
+            { nota: livro.nota });
+        }
+      }
+    } catch (e) { console.warn('Leitura atual não sincronizada:', e); }
   }
 
   // ========== SEQUÊNCIA / PÁGINAS NO ANO (fonte única, usada por vários painéis) ==========
@@ -893,11 +1340,12 @@ const API = (() => {
     const metaPaginas = metaRow ? Number(metaRow.meta_paginas) || 0 : 0;
     const metasPaginas = _derivarMetasPaginas(metaPaginas, anoAtual);
 
-    livrosFinalizadosAno = _contarConcluidos(livrosData, anoAtual);
-    livrosFinalizadosMes = _contarConcluidos(livrosData, anoAtual, mesAtual);
+    const ciclosDash = await _ciclosPorLivro();
+    livrosFinalizadosAno = _contarConcluidos(livrosData, anoAtual, null, ciclosDash);
+    livrosFinalizadosMes = _contarConcluidos(livrosData, anoAtual, mesAtual, ciclosDash);
     livrosData.forEach((row) => {
       const status = row.status;
-      if (status === 'Lendo') {
+      if (status === 'Lendo' || status === 'Relendo') {
         const livro = {
           ID: row.id, titulo: row.titulo || '', autor: row.autor || '',
           totalPag: Number(row.numero_paginas) || 0, pagLidas: Number(row.paginas_lidas) || 0,
@@ -960,7 +1408,7 @@ const API = (() => {
 
     const livrosRaw = await todos('livros', 'id,titulo,autor,editora,genero,subgenero,numero_paginas,paginas_lidas,status,data_termino,obra,volume_numero,volume_total,colecao,colecao_numero,colecao_total,subtitulo,url_capa,imagem_capa');
     // Contagem de livros: obra em volumes conta 1, só completa (ver _concluidosColapsados).
-    const livrosAno = _concluidosColapsados(livrosRaw)
+    const livrosAno = _concluidosColapsados(livrosRaw, await _ciclosPorLivro())
       .filter((l) => l.dataTermino && l.dataTermino.getFullYear() === ano);
 
     const nomesMeses = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
@@ -1078,9 +1526,9 @@ const API = (() => {
     const diasComLeitura = Object.keys(diasUnicos).length;
     const velocidadeMedia = minutosAno > 0 ? Math.round((paginasViaSessoes / (minutosAno / 60)) * 10) / 10 : 0;
 
-    const livrosRaw = await todos('livros', 'titulo,status,data_termino,genero,subgenero,autor,editora,numero_paginas,obra,volume_numero,volume_total');
+    const livrosRaw = await todos('livros', 'id,titulo,status,data_termino,genero,subgenero,autor,editora,numero_paginas,obra,volume_numero,volume_total');
     let livrosFinalizadosAno = 0; const generosCont = {}, autoresCont = {};
-    _concluidosColapsados(livrosRaw).forEach((l) => {
+    _concluidosColapsados(livrosRaw, await _ciclosPorLivro()).forEach((l) => {
       if (!(l.dataTermino && l.dataTermino.getFullYear() === ano)) return;
       livrosFinalizadosAno++;
       const genero = (l.genero || '').toString().trim();
@@ -1348,8 +1796,8 @@ const API = (() => {
     // Mensal/semanal/diária sempre calculadas a partir da meta anual de páginas
     Object.assign(meta, _derivarMetasPaginas(meta.metaPaginas, anoAtual));
 
-    const livrosData = await todos('livros', 'titulo,status,data_termino,obra,volume_numero,volume_total');
-    const livrosFinalizadosAno = _contarConcluidos(livrosData, anoAtual);
+    const livrosData = await todos('livros', 'id,titulo,status,data_termino,obra,volume_numero,volume_total');
+    const livrosFinalizadosAno = _contarConcluidos(livrosData, anoAtual, null, await _ciclosPorLivro());
     const paginasLidasAno = await _paginasLidasNoAno(anoAtual);
 
     const inicioMes = new Date(anoAtual, mesAtual, 1);
@@ -1437,8 +1885,9 @@ const API = (() => {
     const metaLivros = metaRow ? Number(metaRow.meta_livros) || 0 : 0;
     const metaPaginas = metaRow ? Number(metaRow.meta_paginas) || 0 : 0;
 
-    livrosFinalizados = _contarConcluidos(livros, null);
-    const livrosFinalizadosAno = _contarConcluidos(livros, anoAtual);
+    const ciclosConq = await _ciclosPorLivro();
+    livrosFinalizados = _contarConcluidos(livros, null, null, ciclosConq);
+    const livrosFinalizadosAno = _contarConcluidos(livros, anoAtual, null, ciclosConq);
     const paginasLidasAno = await _paginasLidasNoAno(anoAtual);
 
     const conquistasPossiveis = [
@@ -1585,6 +2034,36 @@ const API = (() => {
         }
       }
     });
+
+    // Conclusões/abandonos de ciclos ANTERIORES (ex.: livro em releitura):
+    // o evento atual já entra pela ficha acima; os antigos vêm do
+    // histórico de eventos, sem duplicar o do ciclo corrente.
+    try {
+      let queryEv = sb.from('eventos_leitura').select('livro_id,tipo,data,motivo')
+        .in('tipo', ['termino', 'abandono']);
+      if (livroID) queryEv = queryEv.eq('livro_id', livroID);
+      const { data: evData } = await queryEv;
+      const statusPorLivro = {};
+      (livrosData || []).forEach((l) => { statusPorLivro[l.id] = l; });
+      (evData || []).forEach((ev) => {
+        if (!ev.livro_id || !ev.data) return;
+        const livroEv = statusPorLivro[ev.livro_id];
+        if (!livroEv) return;
+        const ehDoCicloAtual = (ev.tipo === 'termino' && livroEv.status === 'Finalizado')
+          || (ev.tipo === 'abandono' && livroEv.status === 'Abandonado');
+        if (ehDoCicloAtual && ev.data === livroEv.data_termino) return;
+        const dEv = parseDataLocal(ev.data);
+        if (!dEv || isNaN(dEv.getTime())) return;
+        const infoEv = livrosMap[ev.livro_id] || { titulo: 'Livro', urlCapa: '' };
+        eventos.push({
+          tipo: ev.tipo === 'termino' ? 'livro-finalizado' : 'livro-abandonado',
+          data: dEv.toISOString(), titulo: infoEv.titulo,
+          detalhe: (ev.tipo === 'termino' ? 'Livro finalizado (ciclo anterior)' : 'Leitura abandonada' + (ev.motivo ? ' — ' + ev.motivo : '')),
+          icone: ev.tipo === 'termino' ? 'fas fa-flag-checkered' : 'fas fa-pause-circle',
+          livroID: ev.livro_id, urlCapa: infoEv.urlCapa
+        });
+      });
+    } catch (e) { console.warn('Eventos de ciclos anteriores não carregados:', e); }
 
     // As sessões foram montadas antes do livrosMap ficar pronto — completa
     // título/capa delas agora.
@@ -1808,13 +2287,13 @@ const API = (() => {
 
   // ========== BACKUP ==========
   async function exportarBackup() {
-    const tabelas = ['livros', 'obras', 'edicoes', 'exemplares', 'leituras', 'sessoes', 'anotacoes', 'metas', 'conquistas', 'configuracoes', 'desejos', 'emprestimos', 'citacoes'];
+    const tabelas = ['livros', 'obras', 'edicoes', 'exemplares', 'leituras', 'eventos_leitura', 'conteudos', 'sessoes', 'anotacoes', 'metas', 'conquistas', 'configuracoes', 'desejos', 'emprestimos', 'citacoes'];
     const backup = {};
     for (const t of tabelas) backup[t] = await todos(t);
     return backup;
   }
   async function importarBackup(backupData) {
-    const tabelas = ['livros', 'obras', 'edicoes', 'exemplares', 'leituras', 'sessoes', 'anotacoes', 'metas', 'conquistas', 'configuracoes', 'desejos', 'emprestimos', 'citacoes'];
+    const tabelas = ['livros', 'obras', 'edicoes', 'exemplares', 'leituras', 'eventos_leitura', 'conteudos', 'sessoes', 'anotacoes', 'metas', 'conquistas', 'configuracoes', 'desejos', 'emprestimos', 'citacoes'];
     for (const t of tabelas) {
       if (!backupData[t] || !backupData[t].length) continue;
       const linhas = backupData[t].map(({ user_id, ...resto }) => resto);
@@ -1960,6 +2439,14 @@ const API = (() => {
       case 'adicionarExemplar': return adicionarExemplar(dados);
       case 'atualizarExemplar': return atualizarExemplar(dados);
       case 'adicionarLeitura': return adicionarLeitura(dados);
+      case 'atualizarEdicao': return atualizarEdicao(dados);
+      case 'atualizarProgressoLeitura': return atualizarProgressoLeitura(dados);
+      case 'transicaoLeitura': return transicaoLeitura(dados);
+      case 'registrarEventoLeitura': return registrarEventoLeitura(dados);
+      case 'excluirEventoLeitura': return excluirEventoLeitura(dados);
+      case 'adicionarConteudo': return adicionarConteudo(dados);
+      case 'atualizarConteudo': return atualizarConteudo(dados);
+      case 'excluirConteudo': return excluirConteudo(dados);
       case 'updateSession': return atualizarSessao(dados.id, dados.sessao);
       case 'setLivroAtual': return setLivroAtual(dados.livroID);
       case 'calendario': return obterCalendarioLeitura(dados.ano, dados.mes);

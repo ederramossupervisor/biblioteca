@@ -131,7 +131,8 @@ const Livros = (() => {
     document.getElementById('cat-isbn').value = livro.ISBN || '';
     ['cat-titulo-original','cat-ano-primeira','cat-idioma-original','cat-tradutor',
      'cat-ilustrador','cat-organizador','cat-coautores','cat-origem',
-     'cat-origem-de-quem','cat-data-aquisicao','cat-localizacao','cat-conservacao']
+     'cat-origem-de-quem','cat-data-aquisicao','cat-localizacao','cat-conservacao',
+     'cat-pagina-inicial-real','cat-pagina-final-real','cat-total-capitulos','cat-duracao-audio']
       .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
     catalogacaoCarregada = false;
   }
@@ -161,6 +162,10 @@ const Livros = (() => {
       set('cat-data-aquisicao', exemplar.data_aquisicao);
       set('cat-localizacao', exemplar.localizacao);
       set('cat-conservacao', exemplar.conservacao);
+      set('cat-pagina-inicial-real', edicao.pagina_inicial_real);
+      set('cat-pagina-final-real', edicao.pagina_final_real);
+      set('cat-total-capitulos', edicao.total_capitulos);
+      set('cat-duracao-audio', edicao.duracao_audio_min);
       catalogacaoCarregada = true;
     } catch (e) {
       console.warn('Catalogação não carregada (campos preservados ao salvar):', e);
@@ -245,7 +250,11 @@ const Livros = (() => {
         origemDeQuem: document.getElementById('cat-origem-de-quem').value,
         dataAquisicao: document.getElementById('cat-data-aquisicao').value,
         localizacao: document.getElementById('cat-localizacao').value,
-        conservacao: document.getElementById('cat-conservacao').value
+        conservacao: document.getElementById('cat-conservacao').value,
+        paginaInicialReal: document.getElementById('cat-pagina-inicial-real').value,
+        paginaFinalReal: document.getElementById('cat-pagina-final-real').value,
+        totalCapitulos: document.getElementById('cat-total-capitulos').value,
+        duracaoAudioMin: document.getElementById('cat-duracao-audio').value
       };
     }
 
