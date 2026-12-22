@@ -38,6 +38,7 @@
   <link rel="stylesheet" href="css/leitor.css"> 
   <link rel="stylesheet" href="css/dashboard.css">
   <link rel="stylesheet" href="css/biblioteca.css">
+  <link rel="stylesheet" href="css/auditoria.css">
   <link rel="stylesheet" href="css/estatisticas.css">
   <link rel="stylesheet" href="css/metas.css">
   <link rel="stylesheet" href="css/anotacoes.css">
@@ -137,6 +138,7 @@
         <a href="#" class="nav-link" data-page="jornada"><i class="fas fa-compass me-2"></i> Jornada de leitura</a>
         <a href="#" class="nav-link" data-page="anotacoes"><i class="fas fa-sticky-note me-2"></i> Anotações</a>
         <a href="#" class="nav-link" data-page="exportar"><i class="fas fa-download me-2"></i> Exportar</a>
+        <a href="#" class="nav-link" data-page="auditoria"><i class="fas fa-clipboard-check me-2"></i> Auditoria de catalogação</a>
         <a href="#" class="nav-link" data-page="configuracoes"><i class="fas fa-cog me-2"></i> Configurações</a>
       </nav>
       <hr>
@@ -185,6 +187,7 @@
       <a href="#" class="nav-link sidebar-icon" data-page="anotacoes" title="Anotações"><i class="fas fa-sticky-note"></i></a>
       <a href="#" class="nav-link sidebar-icon" data-page="desejos" title="Desejos"><i class="fas fa-heart"></i></a>
       <a href="#" class="nav-link sidebar-icon" data-page="exportar" title="Exportar"><i class="fas fa-download"></i></a>
+      <a href="#" class="nav-link sidebar-icon" data-page="auditoria" title="Auditoria de catalogação"><i class="fas fa-clipboard-check"></i></a>
       <a href="#" class="nav-link sidebar-icon" data-page="configuracoes" title="Configurações"><i class="fas fa-cog"></i></a>
     </div>
   </aside>
@@ -386,7 +389,10 @@
     <!-- ==================== PÁGINA: Biblioteca ==================== -->
     <div id="page-biblioteca" class="page">
       <div class="container py-4">
-        <h1 class="mb-4">Minha Biblioteca</h1>
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+          <h1 class="mb-0">Minha Biblioteca</h1>
+          <a href="#" class="btn btn-outline-primary nav-link" data-page="auditoria"><i class="fas fa-clipboard-check me-1"></i>Auditoria de catalogação</a>
+        </div>
 
         <!-- Barra de ferramentas simplificada -->
         <div class="row g-2 mb-3">
@@ -425,6 +431,46 @@
         <div id="biblioteca-grid" class="row g-3">
           <!-- Preenchido dinamicamente -->
         </div>
+      </div>
+    </div>
+
+    <!-- ==================== PÁGINA: Auditoria de catalogação (Etapa 4) ==================== -->
+    <div id="page-auditoria" class="page">
+      <div class="container py-4">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+          <h1 class="mb-0">Auditoria de catalogação</h1>
+          <button type="button" id="auditoria-atualizar" class="btn btn-outline-primary btn-sm"><i class="fas fa-sync-alt me-1"></i>Reauditar</button>
+        </div>
+        <p class="text-muted">Pendências de catalogação do seu acervo, agrupadas por tipo.
+          A auditoria só aponta — nada é corrigido automaticamente. Abra o livro, edite,
+          aplique uma grafia sugerida (com confirmação) ou ignore a pendência.</p>
+        <div id="auditoria-resumo" class="card card-body shadow-sm mb-3"></div>
+        <div class="row g-2 mb-2">
+          <div class="col-md-5">
+            <input type="text" id="auditoria-busca" class="form-control" placeholder="Buscar por livro ou problema...">
+          </div>
+          <div class="col-6 col-md-3">
+            <select id="auditoria-filtro-tipo" class="form-select" aria-label="Filtrar por tipo">
+              <option value="">Todos os tipos</option>
+            </select>
+          </div>
+          <div class="col-6 col-md-2">
+            <select id="auditoria-filtro-severidade" class="form-select" aria-label="Filtrar por severidade">
+              <option value="">Toda severidade</option>
+              <option value="alta">Alta</option>
+              <option value="media">Média</option>
+              <option value="baixa">Baixa</option>
+              <option value="info">Informativa</option>
+            </select>
+          </div>
+          <div class="col-md-2 d-flex align-items-center">
+            <div class="form-check">
+              <input class="form-check-input" type="checkbox" id="auditoria-mostrar-ignoradas">
+              <label class="form-check-label" for="auditoria-mostrar-ignoradas">Mostrar ignoradas</label>
+            </div>
+          </div>
+        </div>
+        <div id="auditoria-lista"></div>
       </div>
     </div>
 
@@ -1758,6 +1804,15 @@
     <div class="container py-4">
       <h1 class="mb-4">Configurações</h1>
 
+      <!-- Auditoria de catalogação (Etapa 4) -->
+      <div class="card mb-4 shadow-sm">
+        <div class="card-header fw-bold"><i class="fas fa-clipboard-check me-2"></i>Auditoria de catalogação</div>
+        <div class="card-body">
+          <p class="small text-muted mb-2">Veja campos faltantes, inconsistências, grafias divergentes e duplicados prováveis do seu acervo. Nada é corrigido automaticamente.</p>
+          <a href="#" class="btn btn-outline-primary btn-sm nav-link d-inline-block" data-page="auditoria">Abrir auditoria</a>
+        </div>
+      </div>
+
       <!-- Perfil -->
       <div class="card mb-4 shadow-sm">
         <div class="card-header fw-bold"><i class="fas fa-user-circle me-2"></i>Meu perfil</div>
@@ -2347,6 +2402,7 @@
   <script src="js/sync-status.js"></script>
   <script src="js/lembretes.js"></script>
   <script src="js/busca-global.js"></script>
+  <script src="js/auditoria.js"></script>
 
   <!-- Tesseract.js para OCR -->
   <script src='https://unpkg.com/tesseract.js@v5.0.4/dist/tesseract.min.js'></script>

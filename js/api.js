@@ -16,7 +16,7 @@ const API = (() => {
   const ACOES_CACHEAVEIS = new Set([
     'getConfigs', 'listAllBooks', 'listBooks', 'listarLocais', 'sessoesDosLocais', 'listNotes',
     'listQuotes', 'listWishes', 'listLoans', 'dashboard', 'timelineAtividades', 'buscarPalavra',
-    'bingoEstado'
+    'bingoEstado', 'auditoriaCatalogacao'
   ]);
   const CACHE_TTL_MS = 45000;
   const cache = new Map();
@@ -2632,13 +2632,13 @@ const API = (() => {
 
   // ========== BACKUP ==========
   async function exportarBackup() {
-    const tabelas = ['livros', 'obras', 'edicoes', 'exemplares', 'leituras', 'eventos_leitura', 'conteudos', 'colecoes_livros', 'relacoes_obras', 'sessoes', 'anotacoes', 'metas', 'conquistas', 'configuracoes', 'desejos', 'emprestimos', 'citacoes'];
+    const tabelas = ['livros', 'obras', 'edicoes', 'exemplares', 'leituras', 'eventos_leitura', 'conteudos', 'colecoes_livros', 'relacoes_obras', 'auditoria_ignoradas', 'sessoes', 'anotacoes', 'metas', 'conquistas', 'configuracoes', 'desejos', 'emprestimos', 'citacoes'];
     const backup = {};
     for (const t of tabelas) backup[t] = await todos(t);
     return backup;
   }
   async function importarBackup(backupData) {
-    const tabelas = ['livros', 'obras', 'edicoes', 'exemplares', 'leituras', 'eventos_leitura', 'conteudos', 'colecoes_livros', 'relacoes_obras', 'sessoes', 'anotacoes', 'metas', 'conquistas', 'configuracoes', 'desejos', 'emprestimos', 'citacoes'];
+    const tabelas = ['livros', 'obras', 'edicoes', 'exemplares', 'leituras', 'eventos_leitura', 'conteudos', 'colecoes_livros', 'relacoes_obras', 'auditoria_ignoradas', 'sessoes', 'anotacoes', 'metas', 'conquistas', 'configuracoes', 'desejos', 'emprestimos', 'citacoes'];
     for (const t of tabelas) {
       if (!backupData[t] || !backupData[t].length) continue;
       const linhas = backupData[t].map(({ user_id, ...resto }) => resto);
@@ -2745,6 +2745,65 @@ const API = (() => {
     return { status: 'ok', desafio: _mapBingoRow(data) };
   }
 
+  // ========== AUDITORIA DE CATALOGAÇÃO (Etapa 4, ideia 9) ==========
+  // Somente leitura: agrega livros + camadas do usuário logado (RLS) em
+  // consultas paralelas (sem N+1); o cálculo das pendências é no cliente
+  // (js/auditoria.js). Escritas só as pedidas pelo usuário na tela:
+  // ignorar/desfazer e aplicar grafia de autor/editora.
+  async function auditoriaCatalogacao() {
+    const tabelas = ['livros', 'obras', 'edicoes', 'exemplares',
+      'colecoes_livros', 'emprestimos'];
+    const resultados = await Promise.all(tabelas.map(t => sb.from(t).select('*')));
+    const dados = {};
+    tabelas.forEach((t, i) => {
+      if (resultados[i].error) throw new Error(resultados[i].error.message);
+      dados[t === 'colecoes_livros' ? 'colecoes' : t] = resultados[i].data || [];
+    });
+    // Ignoradas: se a tabela ainda não existir, audita sem elas.
+    try {
+      const { data, error } = await sb.from('auditoria_ignoradas').select('*');
+      dados.ignoradas = error ? [] : (data || []);
+    } catch (e) { dados.ignoradas = []; }
+    return dados;
+  }
+  async function auditoriaIgnorar(dados) {
+    const user_id = await uidAtual();
+    const { error } = await sb.from('auditoria_ignoradas').upsert(
+      { user_id, chave: dados.chave, livro_id: dados.livroID || null,
+        tipo: dados.tipo || null },
+      { onConflict: 'user_id,chave' });
+    if (error) throw new Error(error.message);
+    return { status: 'ok' };
+  }
+  async function auditoriaDesignorar(dados) {
+    const user_id = await uidAtual();
+    const { error } = await sb.from('auditoria_ignoradas').delete()
+      .eq('user_id', user_id).eq('chave', dados.chave);
+    if (error) throw new Error(error.message);
+    return { status: 'ok' };
+  }
+  // Aplica a grafia escolhida só nos registros do próprio usuário
+  // (RLS + filtro user_id), em livros e na camada correspondente.
+  async function auditoriaAplicarGrafia(dados) {
+    const campo = dados.campo === 'editora' ? 'editora' : 'autor';
+    const de = String(dados.de || '').trim();
+    const para = String(dados.para || '').trim();
+    if (!de || !para || de === para) throw new Error('Grafia inválida.');
+    const user_id = await uidAtual();
+    const camada = campo === 'autor' ? 'obras' : 'edicoes';
+    const [rLivros, rCamada] = await Promise.all([
+      sb.from('livros').update({ [campo]: para })
+        .eq('user_id', user_id).eq(campo, de).select('id'),
+      sb.from(camada).update({ [campo]: para })
+        .eq('user_id', user_id).eq(campo, de).select('id')
+    ]);
+    if (rLivros.error) throw new Error(rLivros.error.message);
+    if (rCamada.error) throw new Error(rCamada.error.message);
+    return { status: 'ok',
+      atualizados: (rLivros.data || []).length,
+      camadaAtualizados: (rCamada.data || []).length };
+  }
+
   // ========== DISPATCHER ==========
   async function processar(dados) {
     switch (dados.acao) {
@@ -2815,6 +2874,10 @@ const API = (() => {
       case 'bingoSortear': return bingoSortear(dados.tema, dados.textos);
       case 'bingoConcluir': return bingoConcluir(dados.id, dados.livroId);
       case 'bingoDesfazerConclusao': return bingoDesfazerConclusao(dados.id);
+      case 'auditoriaCatalogacao': return auditoriaCatalogacao();
+      case 'auditoriaIgnorar': return auditoriaIgnorar(dados);
+      case 'auditoriaDesignorar': return auditoriaDesignorar(dados);
+      case 'auditoriaAplicarGrafia': return auditoriaAplicarGrafia(dados);
       default: return { erro: 'Ação desconhecida' };
     }
   }

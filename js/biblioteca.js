@@ -1260,7 +1260,17 @@ const Biblioteca = (() => {
     abrirModal(id);
   }
 
-  return { init, abrirDetalhes: abrirDetalhesPorId };
+  // Abre o formulário de edição já no registro (ex.: auditoria, Etapa 4).
+  async function editarPorId(id) {
+    if (!id) return;
+    if (!livros.some(l => l.ID === id)) await carregarLivros();
+    const livro = livros.find(l => l.ID === id);
+    if (livro && typeof Livros !== 'undefined' && Livros.editarLivro) {
+      Livros.editarLivro(livro);
+    }
+  }
+
+  return { init, abrirDetalhes: abrirDetalhesPorId, editarPorId };
 })();
 
 if (document.readyState === 'loading') {

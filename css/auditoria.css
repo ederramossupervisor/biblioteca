@@ -1,0 +1,12 @@
+/* Auditoria de catalogação (Etapa 4) */
+.auditoria-numero {
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1.1;
+}
+.auditoria-ignorada {
+  opacity: 0.55;
+}
+#page-auditoria .list-group-item .btn {
+  min-height: 38px;
+}

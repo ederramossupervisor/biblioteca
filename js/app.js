@@ -194,6 +194,9 @@ function activatePageGlobal(pageName) {
     case 'circulo':
       if (typeof CirculoPagina !== 'undefined') CirculoPagina.init();
       break;
+    case 'auditoria':
+      if (typeof AuditoriaCatalogacao !== 'undefined') AuditoriaCatalogacao.init();
+      break;
     case 'configuracoes':
       if (typeof Perfil !== 'undefined') { try { Perfil.initTela(); } catch (e) { console.error(e); } }
       if (typeof Circulo !== 'undefined') Circulo.initConvites();
@@ -224,6 +227,7 @@ function activatePageGlobal(pageName) {
     anotacoes: 'fa-sticky-note',
     desejos: 'fa-heart',
     exportar: 'fa-download',
+    auditoria: 'fa-clipboard-check',
     configuracoes: 'fa-cog'
   };
 
