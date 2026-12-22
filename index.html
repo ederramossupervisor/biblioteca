@@ -393,8 +393,13 @@
           <div class="col-md-8 col-lg-6">
             <div class="input-group">
               <span class="input-group-text"><i class="fas fa-search"></i></span>
-              <input type="text" id="biblioteca-search" class="form-control" placeholder="Pesquisar por título, autor ou tags...">
+              <input type="text" id="biblioteca-search" class="form-control" placeholder="Pesquisar por título, autor, coleção ou tags...">
             </div>
+          </div>
+          <div class="col-md-4 col-lg-3">
+            <select id="biblioteca-filtro-colecao" class="form-select" aria-label="Filtrar por coleção ou série">
+              <option value="">Todas as coleções/séries</option>
+            </select>
           </div>
         </div>
 
@@ -567,7 +572,8 @@
                   </div>
                   <div class="mb-3 mt-3">
                     <label for="colecao" class="form-label">Coleção / série (livros diferentes)</label>
-                    <input type="text" id="colecao" class="form-control" placeholder="Ex.: Coleção Clássicos Zahar">
+                    <input type="text" id="colecao" class="form-control" list="colecoes-sugeridas" autocomplete="off" placeholder="Ex.: Harry Potter ou Coleção Clássicos Zahar">
+                    <datalist id="colecoes-sugeridas"></datalist>
                     <small class="text-muted">Cada livro conta sozinho; a coleção aparece nas estatísticas como “x de y lidos”.</small>
                   </div>
                   <div class="row g-2">

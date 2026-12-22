@@ -133,6 +133,19 @@ const Livros = (() => {
       : '<span class="text-muted">Pré-visualização</span>';
   }
 
+  // Se o nome digitado for o mesmo de uma coleção/série já usada (mudando
+  // só caixa, acentos ou espaços), salva com a grafia já existente.
+  function canonicalizarColecao(valor) {
+    const limpo = String(valor || '').trim().replace(/\s+/g, ' ');
+    if (!limpo) return '';
+    const chave = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const opcoes = document.querySelectorAll('#colecoes-sugeridas option');
+    for (const op of opcoes) {
+      if (chave(op.value) === chave(limpo)) return op.value;
+    }
+    return limpo;
+  }
+
   /* ========== SALVAR / EDITAR / EXCLUIR ========== */
   async function salvarLivro(e) {
     e.preventDefault();
@@ -174,7 +187,7 @@ const Livros = (() => {
       obra: document.getElementById('obra').value,
       volumeNumero: document.getElementById('volumeNumero').value,
       volumeTotal: document.getElementById('volumeTotal').value,
-      colecao: document.getElementById('colecao').value,
+      colecao: canonicalizarColecao(document.getElementById('colecao').value),
       colecaoNumero: document.getElementById('colecaoNumero').value,
       colecaoTotal: document.getElementById('colecaoTotal').value
     };

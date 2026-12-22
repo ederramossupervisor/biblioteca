@@ -209,8 +209,21 @@ const Estatisticas = (() => {
         `<small class="text-muted">Conta como 1 livro lido só quando todos os volumes forem finalizados.</small></div>`;
     });
     colecoes.forEach(c => {
-      html += `<div class="d-flex justify-content-between flex-wrap mb-2"><span><strong>${Util.escapeHTML(c.nome)}</strong> <span class="badge bg-info text-dark">coleção</span></span>` +
-        `<span class="text-muted">${c.lidos} de ${c.total} lidos${c.lendo ? ' · ' + c.lendo + ' lendo' : ''} · ${c.paginasLidas} de ${c.paginas} páginas</span></div>`;
+      const pct = c.total > 0 ? Math.round((c.lidos / c.total) * 100) : 0;
+      const rotuloProximo = c.atual
+        ? `Lendo agora: ${c.atual.numero ? 'nº ' + c.atual.numero + ' — ' : ''}${Util.escapeHTML(c.atual.titulo)}`
+        : (c.proximo
+          ? `Próximo da fila: ${c.proximo.numero ? 'nº ' + c.proximo.numero + ' — ' : ''}${Util.escapeHTML(c.proximo.titulo)}`
+          : (c.faltantes && c.faltantes.length
+            ? 'Todos os registrados foram lidos; faltam cadastrar os números abaixo.'
+            : 'Coleção/série concluída.'));
+      html += `<div class="mb-3"><div class="d-flex justify-content-between flex-wrap"><span><strong>${Util.escapeHTML(c.nome)}</strong> <span class="badge bg-info text-dark">coleção/série</span></span>` +
+        `<span class="text-muted">${c.lidos} de ${c.total} lidos (${pct}%)${c.lendo ? ' · ' + c.lendo + ' lendo' : ''} · ${c.paginasLidas} de ${c.paginas} páginas</span></div>` +
+        `<div class="progress mt-1" style="height:8px" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Progresso de ${Util.escapeHTML(c.nome)}"><div class="progress-bar bg-info" style="width:${pct}%"></div></div>` +
+        `<div class="d-flex gap-2 flex-wrap mt-2">${(c.livros || []).map(v => `<div class="text-center" style="width:56px">${v.urlCapa ? `<img src="${v.urlCapa}" alt="Capa de ${Util.escapeHTML(v.titulo)}" class="img-fluid rounded shadow-sm" loading="lazy">` : '<i class="fas fa-book fa-2x text-muted"></i>'}<div class="small text-muted">${v.numero ? 'nº ' + v.numero : ''}<br>${Util.escapeHTML(v.status || '')}</div></div>`).join('')}</div>` +
+        `<small class="text-muted d-block mt-1">${rotuloProximo}</small>` +
+        `${c.faltantes && c.faltantes.length ? `<small class="text-muted d-block">Faltam na coleção: nº ${c.faltantes.join(', nº ')} (de ${c.total}).</small>` : ''}` +
+        `<small class="text-muted">Cada livro conta sozinho na contagem do ano.</small></div>`;
     });
     cont.innerHTML = html;
   }

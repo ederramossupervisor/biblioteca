@@ -1,6 +1,8 @@
 const Biblioteca = (() => {
   let livros = [];
   let statusFiltro = '';
+  let colecaoFiltro = '';
+  const filtroColecaoSelect = document.getElementById('biblioteca-filtro-colecao');
   const grid = document.getElementById('biblioteca-grid');
   const searchInput = document.getElementById('biblioteca-search');
   const contador = document.getElementById('biblioteca-contador');
@@ -53,6 +55,13 @@ const Biblioteca = (() => {
       debounceTimer = setTimeout(aplicarFiltros, 150);
     });
 
+    if (filtroColecaoSelect) {
+      filtroColecaoSelect.addEventListener('change', () => {
+        colecaoFiltro = filtroColecaoSelect.value || '';
+        aplicarFiltros();
+      });
+    }
+
     document.querySelectorAll('#biblioteca-filtros-status .chip-filtro').forEach(chip => {
       chip.addEventListener('click', () => {
         document.querySelectorAll('#biblioteca-filtros-status .chip-filtro').forEach(c => c.classList.remove('active'));
@@ -77,8 +86,43 @@ const Biblioteca = (() => {
     return String(valor === null || valor === undefined ? '' : valor).toLowerCase();
   }
 
+  function chaveColecao(nome) {
+    return String(nome || '').trim().replace(/\s+/g, ' ').toLowerCase()
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
+  function atualizarOpcoesColecao() {
+    const nomes = [];
+    const vistos = new Set();
+    livros.forEach(l => {
+      const nome = String(l.Colecao || '').trim().replace(/\s+/g, ' ');
+      if (!nome) return;
+      const chave = chaveColecao(nome);
+      if (vistos.has(chave)) return;
+      vistos.add(chave);
+      nomes.push(nome);
+    });
+    nomes.sort((a, b) => a.localeCompare(b));
+    if (filtroColecaoSelect) {
+      const atual = colecaoFiltro;
+      filtroColecaoSelect.innerHTML = '<option value="">Todas as coleções/séries</option>' +
+        nomes.map(n => `<option value="${Util.escapeHTML(n)}">${Util.escapeHTML(n)}</option>`).join('');
+      filtroColecaoSelect.value = nomes.includes(atual) ? atual : '';
+      colecaoFiltro = filtroColecaoSelect.value;
+    }
+    const datalist = document.getElementById('colecoes-sugeridas');
+    if (datalist) {
+      datalist.innerHTML = nomes.map(n => `<option value="${Util.escapeHTML(n)}"></option>`).join('');
+    }
+  }
+
   function aplicarFiltros() {
+    atualizarOpcoesColecao();
     let filtrados = [...livros];
+
+    if (colecaoFiltro) {
+      const chave = chaveColecao(colecaoFiltro);
+      filtrados = filtrados.filter(l => chaveColecao(l.Colecao) === chave);
+    }
 
     if (statusFiltro) {
       filtrados = filtrados.filter(l => l.Status === statusFiltro);
@@ -96,14 +140,24 @@ const Biblioteca = (() => {
       );
     }
 
-    filtrados.sort((a, b) => {
-    // Prioridade: Lendo = 0, outros = 1
-    const statusA = (a.Status === 'Lendo') ? 0 : 1;
-    const statusB = (b.Status === 'Lendo') ? 0 : 1;
-    if (statusA !== statusB) return statusA - statusB;
-    // Empate: ordena por título
-    return (a.Título || '').localeCompare(b.Título || '');
-  });
+    if (colecaoFiltro) {
+      // Dentro da coleção/série, a ordem é a da sequência (nº), sem número no fim.
+      filtrados.sort((a, b) => {
+        const na = Number(a.ColecaoNumero) || Infinity;
+        const nb = Number(b.ColecaoNumero) || Infinity;
+        if (na !== nb) return na - nb;
+        return (a.Título || '').localeCompare(b.Título || '');
+      });
+    } else {
+      filtrados.sort((a, b) => {
+        // Prioridade: Lendo = 0, outros = 1
+        const statusA = (a.Status === 'Lendo') ? 0 : 1;
+        const statusB = (b.Status === 'Lendo') ? 0 : 1;
+        if (statusA !== statusB) return statusA - statusB;
+        // Empate: ordena por título
+        return (a.Título || '').localeCompare(b.Título || '');
+      });
+    }
 
     contador.textContent = `${filtrados.length} livro(s) encontrado(s)`;
     renderizarGrade(filtrados);

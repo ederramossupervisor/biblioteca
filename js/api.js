@@ -80,7 +80,7 @@ const API = (() => {
       obra: (book.obra || '').trim() || null,
       volume_numero: Number(book.volumeNumero) || null,
       volume_total: Number(book.volumeTotal) || null,
-      colecao: (book.colecao || '').trim() || null,
+      colecao: _normalizarNomeColecao(book.colecao) || null,
       colecao_numero: Number(book.colecaoNumero) || null,
       colecao_total: Number(book.colecaoTotal) || null
     };
@@ -122,6 +122,18 @@ const API = (() => {
     return `${y}-${mm}-${dd}`;
   }
 
+
+  // Normaliza nome de coleção/série ao salvar: apara e colapsa espaços,
+  // para "Harry  Potter " e "Harry Potter" não virarem coleções distintas.
+  // (A caixa canônica de um nome já usado é resolvida no formulário, a
+  // partir das sugestões; o agrupamento abaixo ignora caixa e acentos.)
+  function _normalizarNomeColecao(nome) {
+    return (nome || '').toString().trim().replace(/\s+/g, ' ');
+  }
+  function _chaveColecao(nome) {
+    return _normalizarNomeColecao(nome).toLowerCase()
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
 
   // ========== OBRA EM VOLUMES / COLEÇÃO ==========
   // Volume: registro próprio (capa/páginas/status), ligado pela `obra`.
@@ -188,22 +200,53 @@ const API = (() => {
   function _estatisticasColecoes(livrosRaw) {
     const mapa = {};
     (livrosRaw || []).forEach((l) => {
-      const nome = (l.colecao || '').toString().trim();
+      const nome = _normalizarNomeColecao(l.colecao);
       if (!nome) return;
-      const chave = nome.toLowerCase();
-      if (!mapa[chave]) mapa[chave] = { nome, registrados: 0, lidos: 0, lendo: 0, totalInformado: 0, paginas: 0, paginasLidas: 0 };
+      const chave = _chaveColecao(nome);
+      if (!mapa[chave]) mapa[chave] = { nome, livros: [], totalInformado: 0, paginas: 0, paginasLidas: 0 };
       const c = mapa[chave];
-      c.registrados++;
-      if (l.status === 'Finalizado') c.lidos++;
-      if (l.status === 'Lendo') c.lendo++;
+      c.livros.push(l);
       c.totalInformado = Math.max(c.totalInformado, Number(l.colecao_total) || 0);
       c.paginas += Number(l.numero_paginas) || 0;
       c.paginasLidas += Number(l.paginas_lidas) || 0;
     });
-    return Object.values(mapa).map((c) => ({
-      nome: c.nome, registrados: c.registrados, lidos: c.lidos, lendo: c.lendo,
-      total: c.totalInformado || c.registrados, paginas: c.paginas, paginasLidas: c.paginasLidas
-    })).sort((a, b) => a.nome.localeCompare(b.nome));
+    return Object.values(mapa).map((c) => {
+      // Ordena pelo número na coleção/série; sem número vai para o fim.
+      const livros = c.livros.slice().sort((a, b) => {
+        const na = Number(a.colecao_numero) || Infinity;
+        const nb = Number(b.colecao_numero) || Infinity;
+        if (na !== nb) return na - nb;
+        return (a.titulo || '').localeCompare(b.titulo || '');
+      });
+      const total = c.totalInformado || livros.length;
+      const lidos = livros.filter((l) => l.status === 'Finalizado').length;
+      const atual = livros.find((l) => l.status === 'Lendo') || null;
+      // Próximo da fila: menor número ainda não finalizado (o "lendo" é o atual).
+      const proximo = atual || livros.find((l) => l.status !== 'Finalizado') || null;
+      // Faltantes: números de 1..total sem livro registrado (só com total informado).
+      let faltantes = [];
+      if (c.totalInformado > 0) {
+        const presentes = new Set(livros.map((l) => Number(l.colecao_numero) || 0));
+        for (let n = 1; n <= c.totalInformado; n++) if (!presentes.has(n)) faltantes.push(n);
+      }
+      const resumo = (l) => l ? {
+        numero: Number(l.colecao_numero) || 0, titulo: l.titulo || '', status: l.status || ''
+      } : null;
+      return {
+        nome: c.nome, registrados: livros.length, lidos,
+        lendo: livros.filter((l) => l.status === 'Lendo').length,
+        total, totalInformado: c.totalInformado,
+        paginas: c.paginas, paginasLidas: c.paginasLidas,
+        atual: resumo(atual), proximo: resumo(proximo), faltantes,
+        livros: livros.map((l) => ({
+          numero: Number(l.colecao_numero) || 0, titulo: l.titulo || '',
+          subtitulo: l.subtitulo || '', status: l.status || '',
+          paginas: Number(l.numero_paginas) || 0,
+          paginasLidas: Number(l.paginas_lidas) || 0,
+          urlCapa: l.url_capa || l.imagem_capa || ''
+        }))
+      };
+    }).sort((a, b) => a.nome.localeCompare(b.nome));
   }
   function _progressoObras(livrosRaw) {
     const mapa = {};
@@ -282,7 +325,7 @@ const API = (() => {
     if (tem('obra')) row.obra = (book.obra || '').trim() || null;
     if (tem('volumeNumero')) row.volume_numero = Number(book.volumeNumero) || null;
     if (tem('volumeTotal')) row.volume_total = Number(book.volumeTotal) || null;
-    if (tem('colecao')) row.colecao = (book.colecao || '').trim() || null;
+    if (tem('colecao')) row.colecao = _normalizarNomeColecao(book.colecao) || null;
     if (tem('colecaoNumero')) row.colecao_numero = Number(book.colecaoNumero) || null;
     if (tem('colecaoTotal')) row.colecao_total = Number(book.colecaoTotal) || null;
 
