@@ -400,6 +400,10 @@
             <select id="biblioteca-filtro-colecao" class="form-select" aria-label="Filtrar por coleção ou série">
               <option value="">Todas as coleções/séries</option>
             </select>
+            <select id="biblioteca-ordem-colecao" class="form-select mt-2 d-none" aria-label="Ordem dentro da coleção">
+              <option value="publicacao">Ordem de publicação</option>
+              <option value="leitura">Ordem de leitura</option>
+            </select>
           </div>
         </div>
 
@@ -578,7 +582,7 @@
                     <label for="colecao" class="form-label">Coleção / série (livros diferentes)</label>
                     <input type="text" id="colecao" class="form-control" list="colecoes-sugeridas" autocomplete="off" placeholder="Ex.: Harry Potter ou Coleção Clássicos Zahar">
                     <datalist id="colecoes-sugeridas"></datalist>
-                    <small class="text-muted">Cada livro conta sozinho; a coleção aparece nas estatísticas como “x de y lidos”.</small>
+                    <small class="text-muted">Esta é a coleção primária. Cada livro conta sozinho; a coleção aparece nas estatísticas como “x de y lidos”. Outras coleções/séries e relações com outras obras ficam no painel do livro (Biblioteca › abrir o livro › Coleções e séries / Relações).</small>
                   </div>
                   <div class="row g-2">
                     <div class="col-md-6">

@@ -2,7 +2,9 @@ const Biblioteca = (() => {
   let livros = [];
   let statusFiltro = '';
   let colecaoFiltro = '';
+  let ordemColecao = 'publicacao'; // 'publicacao' | 'leitura' (Etapa 3)
   const filtroColecaoSelect = document.getElementById('biblioteca-filtro-colecao');
+  const ordemColecaoSelect = document.getElementById('biblioteca-ordem-colecao');
   const grid = document.getElementById('biblioteca-grid');
   const searchInput = document.getElementById('biblioteca-search');
   const contador = document.getElementById('biblioteca-contador');
@@ -61,6 +63,12 @@ const Biblioteca = (() => {
         aplicarFiltros();
       });
     }
+    if (ordemColecaoSelect) {
+      ordemColecaoSelect.addEventListener('change', () => {
+        ordemColecao = ordemColecaoSelect.value || 'publicacao';
+        aplicarFiltros();
+      });
+    }
 
     document.querySelectorAll('#biblioteca-filtros-status .chip-filtro').forEach(chip => {
       chip.addEventListener('click', () => {
@@ -90,16 +98,29 @@ const Biblioteca = (() => {
     return String(nome || '').trim().replace(/\s+/g, ' ').toLowerCase()
       .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   }
+  // Coleções do livro: primária + vínculos (Etapa 3). Livros em cache
+  // antigo podem não ter Colecoes — cai para a primária.
+  function colecoesDoLivro(l) {
+    if (Array.isArray(l.Colecoes) && l.Colecoes.length) return l.Colecoes;
+    const nome = String(l.Colecao || '').trim().replace(/\s+/g, ' ');
+    return nome ? [{ nome, numero: l.ColecaoNumero || '', total: l.ColecaoTotal || '',
+      ordemPublicacao: null, ordemLeitura: null, papel: 'principal', seriePai: '', primaria: true }] : [];
+  }
+  function entradaColecao(l, chave) {
+    return colecoesDoLivro(l).find(c => chaveColecao(c.nome) === chave) || null;
+  }
   function atualizarOpcoesColecao() {
     const nomes = [];
     const vistos = new Set();
     livros.forEach(l => {
-      const nome = String(l.Colecao || '').trim().replace(/\s+/g, ' ');
-      if (!nome) return;
-      const chave = chaveColecao(nome);
-      if (vistos.has(chave)) return;
-      vistos.add(chave);
-      nomes.push(nome);
+      colecoesDoLivro(l).forEach(c => {
+        const nome = String(c.nome || '').trim().replace(/\s+/g, ' ');
+        if (!nome) return;
+        const chave = chaveColecao(nome);
+        if (vistos.has(chave)) return;
+        vistos.add(chave);
+        nomes.push(nome);
+      });
     });
     nomes.sort((a, b) => a.localeCompare(b));
     if (filtroColecaoSelect) {
@@ -121,7 +142,20 @@ const Biblioteca = (() => {
 
     if (colecaoFiltro) {
       const chave = chaveColecao(colecaoFiltro);
-      filtrados = filtrados.filter(l => chaveColecao(l.Colecao) === chave);
+      filtrados = filtrados.filter(l => !!entradaColecao(l, chave));
+    }
+    // Seletor de ordem só aparece dentro de uma coleção com ordem de leitura.
+    if (ordemColecaoSelect) {
+      const chaveAtual = chaveColecao(colecaoFiltro);
+      const temOrdemLeitura = !!colecaoFiltro && filtrados.some(l => {
+        const e = entradaColecao(l, chaveAtual);
+        return e && e.ordemLeitura != null;
+      });
+      ordemColecaoSelect.classList.toggle('d-none', !temOrdemLeitura);
+      if (!temOrdemLeitura && ordemColecao !== 'publicacao') {
+        ordemColecao = 'publicacao';
+        ordemColecaoSelect.value = 'publicacao';
+      }
     }
 
     if (statusFiltro) {
@@ -134,17 +168,25 @@ const Biblioteca = (() => {
         textoSeguro(l.Título).includes(termo) ||
         textoSeguro(l.Subtítulo).includes(termo) ||
         textoSeguro(l.Obra).includes(termo) ||
-        textoSeguro(l.Colecao).includes(termo) ||
+        colecoesDoLivro(l).some(c => textoSeguro(c.nome).includes(termo) || textoSeguro(c.seriePai).includes(termo)) ||
         textoSeguro(l.Autor).includes(termo) ||
         textoSeguro(l.Tags).includes(termo)
       );
     }
 
     if (colecaoFiltro) {
-      // Dentro da coleção/série, a ordem é a da sequência (nº), sem número no fim.
+      // Dentro da coleção/série: ordem de publicação (nº) ou de leitura,
+      // conforme o seletor; sem ordem/número vai para o fim.
+      const chave = chaveColecao(colecaoFiltro);
+      const valorOrdem = (l) => {
+        const e = entradaColecao(l, chave) || {};
+        if (ordemColecao === 'leitura' && e.ordemLeitura != null) return Number(e.ordemLeitura);
+        if (e.ordemPublicacao != null) return Number(e.ordemPublicacao);
+        return Number(e.numero) || Infinity;
+      };
       filtrados.sort((a, b) => {
-        const na = Number(a.ColecaoNumero) || Infinity;
-        const nb = Number(b.ColecaoNumero) || Infinity;
+        const na = valorOrdem(a);
+        const nb = valorOrdem(b);
         if (na !== nb) return na - nb;
         return (a.Título || '').localeCompare(b.Título || '');
       });
@@ -229,7 +271,7 @@ const Biblioteca = (() => {
             <div class="autor text-muted small mb-2">${Util.escapeHTML(livro.Autor) || 'Desconhecido'}</div>
             <span class="badge ${getStatusBadgeClass(livro.Status)} me-1">${livro.Status}</span>
             ${livro.Obra && livro.VolumeTotal > 1 ? `<span class="badge bg-secondary me-1">${Util.escapeHTML(livro.Obra)} · vol. ${livro.VolumeNumero || '?'} de ${livro.VolumeTotal}</span>` : ''}
-            ${livro.Colecao ? `<span class="badge bg-info text-dark me-1">${Util.escapeHTML(livro.Colecao)}${livro.ColecaoNumero ? ' nº ' + livro.ColecaoNumero : ''}</span>` : ''}
+            ${colecoesDoLivro(livro).map(c => `<span class="badge ${c.primaria ? 'bg-info text-dark' : 'bg-light text-dark border'} me-1">${Util.escapeHTML(c.nome)}${c.numero ? ' nº ' + c.numero : ''}</span>`).join('')}
             ${livro.Obra && livro.VolumeTotal > 1 ? `<div class="small text-muted mt-1">${progressoObraTexto(livro)}</div>` : ''}
             <div class="mt-2">${renderizarEstrelas(livro.Nota, livro.ID, true)}</div>
           </div>
@@ -294,7 +336,7 @@ const Biblioteca = (() => {
             <tr><td><strong>Páginas</strong></td><td>${livro.NúmeroPáginas || '-'}</td></tr>
             <tr><td><strong>Páginas lidas</strong></td><td>${livro.PáginasLidas || 0} (${progresso}%)</td></tr>
             ${livro.Obra && livro.VolumeTotal > 1 ? `<tr><td><strong>Obra</strong></td><td>${Util.escapeHTML(livro.Obra)} — volume ${livro.VolumeNumero || '?'} de ${livro.VolumeTotal}<br><small class="text-muted">${progressoObraTexto(livro)}. Conta como 1 livro lido só com todos os volumes finalizados.</small></td></tr>` : ''}
-            ${livro.Colecao ? `<tr><td><strong>Coleção</strong></td><td>${Util.escapeHTML(livro.Colecao)}${livro.ColecaoNumero ? ' nº ' + livro.ColecaoNumero : ''}${livro.ColecaoTotal ? ' de ' + livro.ColecaoTotal : ''}</td></tr>` : ''}
+            ${colecoesDoLivro(livro).length ? `<tr><td><strong>Coleções/séries</strong></td><td>${colecoesDoLivro(livro).map(c => `${Util.escapeHTML(c.nome)}${c.numero ? ' nº ' + c.numero : ''}${c.total ? ' de ' + c.total : ''}${c.primaria ? ' <span class="badge bg-info text-dark">primária</span>' : ''}`).join('<br>')}</td></tr>` : ''}
             <tr><td><strong>Formato</strong></td><td>${Util.escapeHTML(livro.Formato) || '-'}</td></tr>
             <tr><td><strong>Início</strong></td><td>${formatarData(livro.DataInício)}</td></tr>
             <tr><td><strong>Término</strong></td><td>${formatarData(livro.DataTérmino)}</td></tr>
@@ -523,6 +565,131 @@ const Biblioteca = (() => {
       observacao: v('.mc-ct-observacao'), lido: !!(lidoEl && lidoEl.checked)
     };
   }
+
+  // ========== COLEÇÕES/SÉRIES + RELAÇÕES (Etapa 3) ==========
+  const PAPEIS_COLECAO_UI = ['principal', 'prequela', 'sequela', 'spin-off', 'subsérie', 'companheiro', 'outro'];
+  const TIPOS_RELACAO_UI = ['sequela', 'prequela', 'adaptação', 'comentário', 'mesmo universo',
+    'li por causa deste', 'inspirado em', 'resposta a', 'outro'];
+  // Rótulo da relação vista do outro lado (relação de entrada):
+  // "X é sequela desta" aparece aqui como "X — prequela (inversa)".
+  const ROTULO_INVERSO_RELACAO = {
+    'sequela': 'prequela', 'prequela': 'sequela',
+    'adaptação': 'foi adaptada em', 'comentário': 'comentada em',
+    'mesmo universo': 'mesmo universo', 'li por causa deste': 'levou à leitura de',
+    'inspirado em': 'inspirou', 'resposta a': 'respondida em', 'outro': 'outro'
+  };
+  function camposColecaoLivro(c, sugeridas) {
+    c = c || {};
+    return `
+      <div class="row g-2">
+        <div class="col-12"><label class="form-label small">Coleção/série *</label>
+          <input class="form-control form-control-sm mc-col-nome" list="mc-colecoes-sugeridas" autocomplete="off"
+            value="${escCat(c.nome)}" placeholder="Ex.: Harry Potter"></div>
+        <div class="col-4"><label class="form-label small">Nº na coleção</label>
+          <input type="number" min="0" step="1" class="form-control form-control-sm mc-col-numero" value="${escCat(c.numero)}"></div>
+        <div class="col-4"><label class="form-label small">Total da coleção</label>
+          <input type="number" min="0" step="1" class="form-control form-control-sm mc-col-total" value="${escCat(c.total)}"></div>
+        <div class="col-4"><label class="form-label small">Papel</label>
+          <select class="form-select form-select-sm mc-col-papel">
+            ${PAPEIS_COLECAO_UI.map(pp => `<option value="${pp}"${pp === (c.papel || 'principal') ? ' selected' : ''}>${pp}</option>`).join('')}
+          </select></div>
+        <div class="col-4"><label class="form-label small">Ordem de publicação</label>
+          <input type="number" min="0" step="0.1" class="form-control form-control-sm mc-col-ordem-publicacao" value="${escCat(c.ordem_publicacao)}" placeholder="Ex.: 1"></div>
+        <div class="col-4"><label class="form-label small">Ordem de leitura</label>
+          <input type="number" min="0" step="0.1" class="form-control form-control-sm mc-col-ordem-leitura" value="${escCat(c.ordem_leitura)}" placeholder="Ex.: 2.5"></div>
+        <div class="col-4"><label class="form-label small">Série pai</label>
+          <input class="form-control form-control-sm mc-col-serie-pai" list="mc-colecoes-sugeridas" autocomplete="off"
+            value="${escCat(c.serie_pai)}" placeholder="Ex.: Universo X"></div>
+        <div class="col-12"><label class="form-label small">Observação</label>
+          <input class="form-control form-control-sm mc-col-observacao" value="${escCat(c.observacao)}"></div>
+      </div>`;
+  }
+  function lerCamposColecaoLivro(raiz) {
+    const v = (sel) => { const el = raiz.querySelector(sel); return el ? el.value : ''; };
+    return {
+      nome: v('.mc-col-nome'), numero: v('.mc-col-numero'), total: v('.mc-col-total'),
+      papel: v('.mc-col-papel'), ordemPublicacao: v('.mc-col-ordem-publicacao'),
+      ordemLeitura: v('.mc-col-ordem-leitura'), seriePai: v('.mc-col-serie-pai'),
+      observacao: v('.mc-col-observacao')
+    };
+  }
+  function renderColecoesRelacoes(livro, cat) {
+    const colecoes = cat.colecoes || [];
+    const relacoes = cat.relacoes || [];
+    const outrasObras = cat.outrasObras || [];
+    const sugeridas = cat.colecoesSugeridas || [];
+    const detalheColecao = (c) => [
+      c.numero != null && c.numero !== '' ? `nº ${c.numero}${c.total ? ' de ' + c.total : ''}` : '',
+      c.papel && c.papel !== 'principal' ? c.papel : '',
+      c.serie_pai ? 'série pai: ' + c.serie_pai : '',
+      c.ordem_publicacao != null ? 'publicação: ' + Number(c.ordem_publicacao) : '',
+      c.ordem_leitura != null ? 'leitura: ' + Number(c.ordem_leitura) : '',
+      c.observacao || ''
+    ].filter(Boolean).join(' · ');
+    return `
+        <h6 class="fw-bold mt-3">Coleções e séries (${colecoes.length})</h6>
+        <datalist id="mc-colecoes-sugeridas">${sugeridas.map(n => `<option value="${escCat(n)}"></option>`).join('')}</datalist>
+        ${colecoes.length ? '' : '<div class="text-muted mb-2">Este livro não está em nenhuma coleção/série.</div>'}
+        ${colecoes.map(c => `
+          <div class="border rounded p-2 mb-2 mc-colecao-livro" data-colecao-id="${escCat(c.id || '')}">
+            <div><strong>${escCat(c.nome)}</strong>
+              ${c.primaria ? '<span class="badge bg-info text-dark ms-1">primária</span>' : ''}</div>
+            ${detalheColecao(c) ? `<div class="text-muted">${escCat(detalheColecao(c))}</div>` : ''}
+            ${c.id ? `<details class="mt-1"><summary class="text-primary" style="cursor:pointer">Editar vínculo</summary>
+              <div class="mt-2">${camposColecaoLivro(c, sugeridas)}</div>
+              ${c.primaria ? '<div class="text-muted mt-1">É a coleção primária: nome/número/total também atualizam a ficha (Editar livro).</div>' : ''}
+              <div class="d-flex gap-2 mt-2 flex-wrap">
+                <button type="button" class="btn btn-sm btn-outline-primary mc-btn-salvar-colecao">Salvar vínculo</button>
+                <button type="button" class="btn btn-sm btn-outline-danger mc-btn-excluir-colecao">Excluir vínculo</button>
+              </div>
+            </details>` : '<div class="text-muted">Vínculo primário ainda sincronizando — reabra o livro para editar.</div>'}
+          </div>`).join('')}
+        <details class="mb-2"><summary class="text-primary" style="cursor:pointer">Adicionar a outra coleção/série</summary>
+          <div class="border rounded p-2 mt-2" id="mc-nova-colecao">
+            ${camposColecaoLivro({}, sugeridas)}
+            <button type="button" class="btn btn-sm btn-outline-primary mt-2" id="mc-btn-add-colecao">Salvar vínculo</button>
+            <div class="text-muted mt-1">Um livro pode estar em várias coleções/séries ao mesmo tempo (série principal, subsérie, coleção da editora…). A primária é a do formulário Editar livro.</div>
+          </div>
+        </details>
+
+        <h6 class="fw-bold mt-3">Relações com outras obras (${relacoes.length})</h6>
+        ${relacoes.length ? '' : '<div class="text-muted mb-2">Nenhuma relação registrada (sequela, adaptação, mesmo universo…).</div>'}
+        ${relacoes.map(r => `
+          <div class="border rounded p-2 mb-2 mc-relacao" data-relacao-id="${escCat(r.id)}">
+            <div class="d-flex justify-content-between align-items-start gap-2">
+              <span>${r.direcao === 'saida'
+                ? `Esta obra é <strong>${escCat(r.tipo)}</strong> de `
+                : `<strong>${escCat(ROTULO_INVERSO_RELACAO[r.tipo] || r.tipo)}</strong> — `}
+                <button type="button" class="btn btn-link btn-sm p-0 align-baseline mc-btn-abrir-relacao"
+                  data-livro-id="${escCat(r.outroLivroID || '')}">${escCat(r.outroTitulo)}</button>${r.outroAutor ? ` <span class="text-muted">(${escCat(r.outroAutor)})</span>` : ''}
+                ${r.direcao === 'entrada' ? '<span class="badge bg-light text-dark border ms-1">relação inversa</span>' : ''}
+              </span>
+              <button type="button" class="btn btn-sm btn-link text-danger p-0 mc-btn-excluir-relacao" title="Excluir relação">×</button>
+            </div>
+            ${r.observacao ? `<div class="text-muted">${escCat(r.observacao)}</div>` : ''}
+          </div>`).join('')}
+        <details class="mb-2"><summary class="text-primary" style="cursor:pointer">Adicionar relação com outra obra do acervo</summary>
+          <div class="border rounded p-2 mt-2" id="mc-nova-relacao">
+            <div class="row g-2">
+              <div class="col-12"><label class="form-label small">Buscar no acervo</label>
+                <input class="form-control form-control-sm mc-rel-busca" placeholder="Digite parte do título ou do autor"></div>
+              <div class="col-12"><label class="form-label small">Outra obra *</label>
+                <select class="form-select form-select-sm mc-rel-destino">
+                  <option value="">Escolha…</option>
+                  ${outrasObras.map(o => `<option value="${escCat(o.livroID)}">${escCat(o.titulo)}${o.autor ? ' — ' + escCat(o.autor) : ''}</option>`).join('')}
+                </select></div>
+              <div class="col-6"><label class="form-label small">Esta obra é…</label>
+                <select class="form-select form-select-sm mc-rel-tipo">
+                  ${TIPOS_RELACAO_UI.map(t => `<option value="${escCat(t)}">${escCat(t)}</option>`).join('')}
+                </select></div>
+              <div class="col-6"><label class="form-label small">Observação</label>
+                <input class="form-control form-control-sm mc-rel-observacao"></div>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-primary mt-2" id="mc-btn-add-relacao">Salvar relação</button>
+            <div class="text-muted mt-1">Ex.: esta obra é “sequela” da outra; “li por causa deste” = li esta por causa da outra. A relação aparece dos dois lados.</div>
+          </div>
+        </details>`;
+  }
   function renderCatalogacao(livro, cat) {
     const obra = cat.obra || {};
     const edicoes = cat.edicoes || [];
@@ -572,6 +739,8 @@ const Biblioteca = (() => {
         ${obra.classico ? '<div><span class="badge bg-secondary">Clássico</span></div>' : ''}
         ${(!obra.titulo_original && !obra.ano_primeira_publicacao && !obra.idioma_original)
           ? '<div class="text-muted">Identidade da obra ainda não catalogada — preencha em Editar › Catalogação.</div>' : ''}
+
+        ${renderColecoesRelacoes(livro, cat)}
 
         <h6 class="fw-bold mt-3">Edições (${edicoes.length})</h6>
         ${edicoes.map(e => `
@@ -974,6 +1143,87 @@ const Biblioteca = (() => {
           await enviar({ acao: 'excluirEventoLeitura', id: btn.dataset.eventoId });
           await recarregar('Evento excluído.');
         } catch (e) { falhar(e); }
+      });
+    });
+
+    // Coleções/séries múltiplas (Etapa 3): após mudar, recarrega a
+    // Biblioteca (filtro/badges) e reabre o modal com a ficha atual.
+    const recarregarAposColecao = async (msg) => {
+      Util.toast(msg, 'success');
+      await carregarLivros();
+      abrirModal(livro.ID);
+    };
+    painel.querySelector('#mc-btn-add-colecao')?.addEventListener('click', async () => {
+      const raiz = painel.querySelector('#mc-nova-colecao');
+      const colecao = lerCamposColecaoLivro(raiz);
+      if (!colecao.nome.trim()) { Util.toast('Informe o nome da coleção/série.', 'warning'); return; }
+      try {
+        await enviar({ acao: 'adicionarColecaoLivro', livroID: livro.ID, colecao });
+        await recarregarAposColecao('Vínculo de coleção adicionado!');
+      } catch (e) { falhar(e); }
+    });
+    painel.querySelectorAll('.mc-colecao-livro').forEach(bloco => {
+      bloco.querySelector('.mc-btn-salvar-colecao')?.addEventListener('click', async () => {
+        const colecao = lerCamposColecaoLivro(bloco);
+        if (!colecao.nome.trim()) { Util.toast('Informe o nome da coleção/série.', 'warning'); return; }
+        try {
+          await enviar({ acao: 'atualizarColecaoLivro', livroID: livro.ID,
+            id: bloco.dataset.colecaoId, colecao });
+          await recarregarAposColecao('Vínculo de coleção atualizado!');
+        } catch (e) { falhar(e); }
+      });
+      bloco.querySelector('.mc-btn-excluir-colecao')?.addEventListener('click', async () => {
+        const ok = await Util.confirmar('Excluir este vínculo de coleção/série? O livro continua na biblioteca.',
+          { titulo: 'Excluir vínculo', variante: 'danger', confirmarTexto: 'Excluir' });
+        if (!ok) return;
+        try {
+          await enviar({ acao: 'excluirColecaoLivro', livroID: livro.ID, id: bloco.dataset.colecaoId });
+          await recarregarAposColecao('Vínculo de coleção excluído.');
+        } catch (e) { falhar(e); }
+      });
+    });
+
+    // Relações entre obras (Etapa 3)
+    const buscaRelacao = painel.querySelector('.mc-rel-busca');
+    const selectRelacao = painel.querySelector('.mc-rel-destino');
+    if (buscaRelacao && selectRelacao) {
+      const opcoesOriginais = Array.from(selectRelacao.options).map(o => ({ value: o.value, text: o.textContent }));
+      buscaRelacao.addEventListener('input', () => {
+        const termo = buscaRelacao.value.toLowerCase();
+        const atual = selectRelacao.value;
+        selectRelacao.innerHTML = opcoesOriginais
+          .filter(o => !o.value || o.text.toLowerCase().includes(termo))
+          .map(o => `<option value="${escCat(o.value)}">${escCat(o.text)}</option>`).join('');
+        selectRelacao.value = atual;
+      });
+    }
+    painel.querySelector('#mc-btn-add-relacao')?.addEventListener('click', async () => {
+      const raiz = painel.querySelector('#mc-nova-relacao');
+      const livroDestinoID = v(raiz, '.mc-rel-destino');
+      if (!livroDestinoID) { Util.toast('Escolha a outra obra.', 'warning'); return; }
+      try {
+        await enviar({ acao: 'adicionarRelacaoObra', livroID: livro.ID, relacao: {
+          livroDestinoID, tipo: v(raiz, '.mc-rel-tipo'),
+          observacao: v(raiz, '.mc-rel-observacao')
+        }});
+        await recarregar('Relação adicionada!');
+      } catch (e) { falhar(e); }
+    });
+    painel.querySelectorAll('.mc-relacao').forEach(bloco => {
+      bloco.querySelector('.mc-btn-excluir-relacao')?.addEventListener('click', async () => {
+        const ok = await Util.confirmar('Excluir esta relação entre as obras?',
+          { titulo: 'Excluir relação', variante: 'danger', confirmarTexto: 'Excluir' });
+        if (!ok) return;
+        try {
+          await enviar({ acao: 'excluirRelacaoObra', livroID: livro.ID, id: bloco.dataset.relacaoId });
+          await recarregar('Relação excluída.');
+        } catch (e) { falhar(e); }
+      });
+      bloco.querySelector('.mc-btn-abrir-relacao')?.addEventListener('click', async (ev) => {
+        const outroID = ev.currentTarget.dataset.livroId;
+        if (!outroID) return;
+        if (!livros.some(l => l.ID === outroID)) await carregarLivros();
+        abrirModal(outroID);
       });
     });
   }

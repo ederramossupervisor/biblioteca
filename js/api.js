@@ -247,56 +247,140 @@ const API = (() => {
       return mes === null || mes === undefined || c.dataTermino.getMonth() === mes;
     }).length;
   }
-  function _estatisticasColecoes(livrosRaw) {
-    const mapa = {};
+  // Coleções/séries (Etapa 3): união da coleção PRIMÁRIA
+  // (livros.colecao*) com os vínculos de `colecoes_livros`, sem duplicar
+  // o mesmo livro na mesma coleção (o vínculo, mais rico, prevalece nos
+  // campos que tiver; o que faltar nele cai para a primária). Sem
+  // vínculos carregados, o resultado é idêntico ao de antes.
+  function _entradasColecoes(livrosRaw, vinculos) {
+    const porLivro = {};
+    (livrosRaw || []).forEach((l) => { if (l.id) porLivro[l.id] = l; });
+    const entradas = {}; // chaveColecao -> { nome, porLivro: {livroID: entrada} }
+    const garantir = (nome) => {
+      const chave = _chaveColecao(nome);
+      if (!entradas[chave]) entradas[chave] = { nome: _normalizarNomeColecao(nome), porLivro: {} };
+      return entradas[chave];
+    };
     (livrosRaw || []).forEach((l) => {
       const nome = _normalizarNomeColecao(l.colecao);
-      if (!nome) return;
-      const chave = _chaveColecao(nome);
-      if (!mapa[chave]) mapa[chave] = { nome, livros: [], totalInformado: 0, paginas: 0, paginasLidas: 0 };
-      const c = mapa[chave];
-      c.livros.push(l);
-      c.totalInformado = Math.max(c.totalInformado, Number(l.colecao_total) || 0);
-      c.paginas += Number(l.numero_paginas) || 0;
-      c.paginasLidas += Number(l.paginas_lidas) || 0;
+      if (!nome || !l.id) return;
+      garantir(nome).porLivro[l.id] = {
+        livro: l, numero: Number(l.colecao_numero) || 0,
+        total: Number(l.colecao_total) || 0,
+        ordemPublicacao: null, ordemLeitura: null,
+        papel: 'principal', seriePai: '', primaria: true
+      };
     });
-    return Object.values(mapa).map((c) => {
-      // Ordena pelo número na coleção/série; sem número vai para o fim.
-      const livros = c.livros.slice().sort((a, b) => {
-        const na = Number(a.colecao_numero) || Infinity;
-        const nb = Number(b.colecao_numero) || Infinity;
-        if (na !== nb) return na - nb;
-        return (a.titulo || '').localeCompare(b.titulo || '');
-      });
-      const total = c.totalInformado || livros.length;
-      const lidos = livros.filter((l) => l.status === 'Finalizado').length;
-      const atual = livros.find((l) => l.status === 'Lendo' || l.status === 'Relendo') || null;
-      // Próximo da fila: menor número ainda não finalizado (o "lendo" é o atual).
-      const proximo = atual || livros.find((l) => l.status !== 'Finalizado') || null;
-      // Faltantes: números de 1..total sem livro registrado (só com total informado).
+    (vinculos || []).forEach((v) => {
+      const l = porLivro[v.livro_id];
+      const nome = _normalizarNomeColecao(v.nome);
+      if (!l || !nome) return;
+      const colecao = garantir(nome);
+      const anterior = colecao.porLivro[l.id];
+      colecao.porLivro[l.id] = {
+        livro: l,
+        numero: v.numero != null ? Number(v.numero) || 0 : (anterior ? anterior.numero : 0),
+        total: v.total != null ? Number(v.total) || 0 : (anterior ? anterior.total : 0),
+        ordemPublicacao: v.ordem_publicacao != null ? Number(v.ordem_publicacao) : null,
+        ordemLeitura: v.ordem_leitura != null ? Number(v.ordem_leitura) : null,
+        papel: v.papel || 'principal', seriePai: v.serie_pai || '',
+        primaria: !!(anterior && anterior.primaria)
+      };
+    });
+    return Object.values(entradas);
+  }
+  function _ordenarEntradasColecao(entradas, modo) {
+    const valor = (e) => {
+      if (modo === 'leitura' && e.ordemLeitura != null) return e.ordemLeitura;
+      if (e.ordemPublicacao != null) return e.ordemPublicacao;
+      return e.numero || Infinity;
+    };
+    return entradas.slice().sort((a, b) => {
+      const va = valor(a), vb = valor(b);
+      if (va !== vb) return va - vb;
+      return (a.livro.titulo || '').localeCompare(b.livro.titulo || '');
+    });
+  }
+  function _estatisticasColecoes(livrosRaw, vinculos) {
+    return _entradasColecoes(livrosRaw, vinculos).map((c) => {
+      const entradas = Object.values(c.porLivro);
+      const ordenadas = _ordenarEntradasColecao(entradas, 'publicacao');
+      const temOrdemLeitura = entradas.some((e) => e.ordemLeitura != null);
+      // Próximo/atual: pela ordem de leitura quando ela existe; senão,
+      // pela numeração, como antes.
+      const fila = temOrdemLeitura ? _ordenarEntradasColecao(entradas, 'leitura') : ordenadas;
+      const totalInformado = Math.max(0, ...entradas.map((e) => e.total || 0));
+      const total = totalInformado || entradas.length;
+      const lidos = entradas.filter((e) => e.livro.status === 'Finalizado').length;
+      const atual = fila.find((e) => e.livro.status === 'Lendo' || e.livro.status === 'Relendo') || null;
+      const proximo = atual || fila.find((e) => e.livro.status !== 'Finalizado') || null;
       let faltantes = [];
-      if (c.totalInformado > 0) {
-        const presentes = new Set(livros.map((l) => Number(l.colecao_numero) || 0));
-        for (let n = 1; n <= c.totalInformado; n++) if (!presentes.has(n)) faltantes.push(n);
+      if (totalInformado > 0) {
+        const presentes = new Set(entradas.map((e) => e.numero || 0));
+        for (let n = 1; n <= totalInformado; n++) if (!presentes.has(n)) faltantes.push(n);
       }
-      const resumo = (l) => l ? {
-        numero: Number(l.colecao_numero) || 0, titulo: l.titulo || '', status: l.status || ''
+      const resumo = (e) => e ? {
+        numero: e.numero || 0, titulo: e.livro.titulo || '', status: e.livro.status || ''
       } : null;
       return {
-        nome: c.nome, registrados: livros.length, lidos,
-        lendo: livros.filter((l) => l.status === 'Lendo' || l.status === 'Relendo').length,
-        total, totalInformado: c.totalInformado,
-        paginas: c.paginas, paginasLidas: c.paginasLidas,
-        atual: resumo(atual), proximo: resumo(proximo), faltantes,
-        livros: livros.map((l) => ({
-          numero: Number(l.colecao_numero) || 0, titulo: l.titulo || '',
-          subtitulo: l.subtitulo || '', status: l.status || '',
-          paginas: Number(l.numero_paginas) || 0,
-          paginasLidas: Number(l.paginas_lidas) || 0,
-          urlCapa: l.url_capa || l.imagem_capa || ''
+        nome: c.nome, registrados: entradas.length, lidos,
+        lendo: entradas.filter((e) => e.livro.status === 'Lendo' || e.livro.status === 'Relendo').length,
+        total, totalInformado,
+        paginas: entradas.reduce((soma, e) => soma + (Number(e.livro.numero_paginas) || 0), 0),
+        paginasLidas: entradas.reduce((soma, e) => soma + (Number(e.livro.paginas_lidas) || 0), 0),
+        atual: resumo(atual), proximo: resumo(proximo), faltantes, temOrdemLeitura,
+        livros: ordenadas.map((e) => ({
+          livroID: e.livro.id, numero: e.numero || 0, titulo: e.livro.titulo || '',
+          subtitulo: e.livro.subtitulo || '', status: e.livro.status || '',
+          paginas: Number(e.livro.numero_paginas) || 0,
+          paginasLidas: Number(e.livro.paginas_lidas) || 0,
+          urlCapa: e.livro.url_capa || e.livro.imagem_capa || '',
+          ordemPublicacao: e.ordemPublicacao, ordemLeitura: e.ordemLeitura,
+          papel: e.papel, seriePai: e.seriePai, primaria: e.primaria
         }))
       };
     }).sort((a, b) => a.nome.localeCompare(b.nome));
+  }
+  // Vínculos de coleção do usuário (RLS). Se a tabela ainda não existir
+  // ou a leitura falhar, devolve [] e tudo segue só com a primária.
+  async function _vinculosColecoes() {
+    try {
+      const { data, error } = await sb.from('colecoes_livros').select('*');
+      if (error) return [];
+      return data || [];
+    } catch (e) {
+      console.warn('Vínculos de coleção não carregados:', e);
+      return [];
+    }
+  }
+  // Coleções de um livro (primária + vínculos, sem duplicar), no formato
+  // usado pela Biblioteca (filtro, busca, badges).
+  function _colecoesDoLivroRaw(livroRaw, vinculosDoLivro) {
+    const mapa = {};
+    const nomePrimaria = _normalizarNomeColecao(livroRaw.colecao);
+    if (nomePrimaria) {
+      mapa[_chaveColecao(nomePrimaria)] = {
+        nome: nomePrimaria, numero: Number(livroRaw.colecao_numero) || '',
+        total: Number(livroRaw.colecao_total) || '', ordemPublicacao: null,
+        ordemLeitura: null, papel: 'principal', seriePai: '', primaria: true
+      };
+    }
+    (vinculosDoLivro || []).forEach((v) => {
+      const nome = _normalizarNomeColecao(v.nome);
+      if (!nome) return;
+      const chave = _chaveColecao(nome);
+      const anterior = mapa[chave];
+      mapa[chave] = {
+        nome, numero: v.numero != null ? v.numero : (anterior ? anterior.numero : ''),
+        total: v.total != null ? v.total : (anterior ? anterior.total : ''),
+        ordemPublicacao: v.ordem_publicacao != null ? Number(v.ordem_publicacao) : null,
+        ordemLeitura: v.ordem_leitura != null ? Number(v.ordem_leitura) : null,
+        papel: v.papel || 'principal', seriePai: v.serie_pai || '',
+        primaria: !!(anterior && anterior.primaria)
+      };
+    });
+    return Object.values(mapa).sort((a, b) =>
+      (b.primaria - a.primaria) || a.nome.localeCompare(b.nome));
   }
   function _progressoObras(livrosRaw) {
     const mapa = {};
@@ -340,8 +424,21 @@ const API = (() => {
       return { status: 'ok', id: data.id, avisoCatalogacao: e.message };
     }
   }
-  async function listarLivros() { return (await todos('livros')).map(mapLivroResumo); }
-  async function listarLivrosCompleto() { return (await todos('livros')).map(mapLivroFull); }
+  async function _comColecoes(livrosRaw, mapFn) {
+    const vinculos = await _vinculosColecoes();
+    const porLivro = {};
+    vinculos.forEach((v) => {
+      if (!porLivro[v.livro_id]) porLivro[v.livro_id] = [];
+      porLivro[v.livro_id].push(v);
+    });
+    return livrosRaw.map((r) => {
+      const livro = mapFn(r);
+      livro.Colecoes = _colecoesDoLivroRaw(r, porLivro[r.id] || []);
+      return livro;
+    });
+  }
+  async function listarLivros() { return _comColecoes(await todos('livros'), mapLivroResumo); }
+  async function listarLivrosCompleto() { return _comColecoes(await todos('livros'), mapLivroFull); }
   // PATCH de verdade: só entram no UPDATE os campos que vieram em
   // `novosDados`. Antes disso usava mapLivroInput (pensada pra INSERT, com
   // valor padrão pra tudo que não vier preenchido) — então uma chamada
@@ -410,11 +507,19 @@ const API = (() => {
       }
     }
 
+    // Coleção primária anterior: se o formulário renomear/limpar a
+    // primária, o vínculo correspondente em colecoes_livros acompanha.
+    let colecaoAnterior = null;
+    if ('colecao' in row || 'colecao_numero' in row || 'colecao_total' in row) {
+      const { data: antes } = await sb.from('livros')
+        .select('colecao,colecao_numero,colecao_total').eq('id', id).single();
+      if (antes) colecaoAnterior = antes;
+    }
     const { error } = await sb.from('livros').update(row).eq('id', id);
     if (error) throw new Error(error.message);
     await _recalcularProgressoLivro(id, { preservarPaginasLegadas });
     try {
-      await _sincronizarCatalogacao(id, novosDados);
+      await _sincronizarCatalogacao(id, novosDados, colecaoAnterior);
       return { status: 'ok' };
     } catch (e) {
       console.warn('Catalogação não sincronizada ao atualizar:', e);
@@ -509,7 +614,7 @@ const API = (() => {
     }
     return { obra, edicao, exemplar, leitura };
   }
-  async function _sincronizarCatalogacao(livroID, book) {
+  async function _sincronizarCatalogacao(livroID, book, colecaoAnterior) {
     const { data: livro, error } = await sb.from('livros').select('*').eq('id', livroID).single();
     if (error || !livro) throw new Error(error ? error.message : 'Livro não encontrado');
     const camadas = await _garantirCamadas(livro);
@@ -590,7 +695,64 @@ const API = (() => {
           { nota: tipoEvento === 'termino' ? livro.nota : null });
       }
     }
+    // Coleção primária (livros.colecao*) espelhada em colecoes_livros.
+    // Falha aqui não derruba a catalogação: o vínculo é refeito na
+    // próxima sincronização e a união já considera a primária.
+    try {
+      await _sincronizarColecaoPrimaria(livro, camadas.obra, colecaoAnterior);
+    } catch (e) {
+      console.warn('Coleção primária não sincronizada:', e);
+    }
     return camadas;
+  }
+  async function _sincronizarColecaoPrimaria(livro, obra, colecaoAnterior) {
+    const nomeNovo = _normalizarNomeColecao(livro.colecao);
+    const chaveNova = nomeNovo ? _chaveColecao(nomeNovo) : '';
+    const nomeAnterior = colecaoAnterior ? _normalizarNomeColecao(colecaoAnterior.colecao) : '';
+    const chaveAnterior = nomeAnterior ? _chaveColecao(nomeAnterior) : '';
+    const { data: vinculos, error } = await sb.from('colecoes_livros')
+      .select('*').eq('livro_id', livro.id);
+    if (error) throw new Error(error.message);
+    const porChave = {};
+    (vinculos || []).forEach((v) => { porChave[v.nome_chave] = v; });
+    const agora = new Date().toISOString();
+    if (!nomeNovo) {
+      // Primária limpa no formulário: remove o vínculo dela (os demais
+      // vínculos do livro ficam).
+      const alvo = chaveAnterior ? porChave[chaveAnterior] : null;
+      if (alvo) {
+        const r = await sb.from('colecoes_livros').delete().eq('id', alvo.id);
+        if (r.error) throw new Error(r.error.message);
+      }
+      return;
+    }
+    const camposPrimaria = {
+      nome: nomeNovo, nome_chave: chaveNova,
+      numero: livro.colecao_numero != null ? Number(livro.colecao_numero) || null : null,
+      total: livro.colecao_total != null ? Number(livro.colecao_total) || null : null,
+      obra_id: obra.id, updated_at: agora
+    };
+    const existenteNovo = porChave[chaveNova];
+    const existenteAnterior = chaveAnterior && chaveAnterior !== chaveNova
+      ? porChave[chaveAnterior] : null;
+    if (existenteNovo) {
+      // Atualiza número/total da primária preservando ordens/papel/etc.
+      const r = await sb.from('colecoes_livros').update(camposPrimaria).eq('id', existenteNovo.id);
+      if (r.error) throw new Error(r.error.message);
+      if (existenteAnterior) {
+        const r2 = await sb.from('colecoes_livros').delete().eq('id', existenteAnterior.id);
+        if (r2.error) throw new Error(r2.error.message);
+      }
+    } else if (existenteAnterior) {
+      // Renomeou a primária: o vínculo acompanha (preserva ordens etc.).
+      const r = await sb.from('colecoes_livros').update(camposPrimaria).eq('id', existenteAnterior.id);
+      if (r.error) throw new Error(r.error.message);
+    } else {
+      const r = await sb.from('colecoes_livros').insert({
+        livro_id: livro.id, papel: 'principal', ...camposPrimaria
+      });
+      if (r.error) throw new Error(r.error.message);
+    }
   }
   async function _obraDoLivro(livroID) {
     const { data: livro, error } = await sb.from('livros').select('*').eq('id', livroID).single();
@@ -616,7 +778,7 @@ const API = (() => {
     return evento;
   }
   async function catalogacaoDoLivro(livroID) {
-    const { obra } = await _obraDoLivro(livroID);
+    const { livro, obra } = await _obraDoLivro(livroID);
     await _sincronizarCatalogacao(livroID, {});
     const [edicoesR, leiturasR, emprestimosR, conteudosR, eventosR, sessaoR] = await Promise.all([
       sb.from('edicoes').select('*').eq('obra_id', obra.id).order('created_at'),
@@ -652,12 +814,195 @@ const API = (() => {
       if (exR.error) throw new Error(exR.error.message);
       exemplares = exR.data || [];
     }
+    // Etapa 3: coleções/séries (união primária + vínculos), relações
+    // com outras obras (saída e entrada) e listas p/ os formulários.
+    const [vinculosR, relSaidaR, relEntradaR, obrasR, todasColecoesR] = await Promise.all([
+      sb.from('colecoes_livros').select('*').eq('livro_id', livroID),
+      sb.from('relacoes_obras').select('*').eq('obra_origem_id', obra.id),
+      sb.from('relacoes_obras').select('*').eq('obra_destino_id', obra.id),
+      sb.from('obras').select('id,titulo,autor,livro_origem_id'),
+      sb.from('colecoes_livros').select('nome,nome_chave')
+    ]);
+    const vinculos = vinculosR.error ? [] : (vinculosR.data || []);
+    const chavePrimaria = _chaveColecao(livro.colecao || '');
+    const colecoes = vinculos.map((v) => ({ ...v, primaria: !!chavePrimaria && v.nome_chave === chavePrimaria }))
+      .sort((a, b) => (b.primaria - a.primaria) || a.nome.localeCompare(b.nome));
+    if (chavePrimaria && !colecoes.some((c) => c.primaria)) {
+      // Primária ainda sem vínculo (sincronização pendente): mostra a
+      // partir de livros.colecao* para não sumir do painel.
+      colecoes.unshift({
+        id: null, livro_id: livroID, obra_id: obra.id,
+        nome: _normalizarNomeColecao(livro.colecao), nome_chave: chavePrimaria,
+        numero: livro.colecao_numero, total: livro.colecao_total,
+        ordem_publicacao: null, ordem_leitura: null, papel: 'principal',
+        serie_pai: null, observacao: null, primaria: true
+      });
+    }
+    const obrasPorId = {};
+    (obrasR.error ? [] : (obrasR.data || [])).forEach((o) => { obrasPorId[o.id] = o; });
+    const montarRelacao = (r, direcao) => {
+      const outraObraID = direcao === 'saida' ? r.obra_destino_id : r.obra_origem_id;
+      const outra = obrasPorId[outraObraID] || {};
+      return {
+        ...r, direcao,
+        outraObraID,
+        outroLivroID: (direcao === 'saida' ? r.livro_destino_id : r.livro_origem_id)
+          || outra.livro_origem_id || null,
+        outroTitulo: outra.titulo || 'Obra sem título',
+        outroAutor: outra.autor || ''
+      };
+    };
+    const relacoes = [
+      ...(relSaidaR.error ? [] : (relSaidaR.data || [])).map((r) => montarRelacao(r, 'saida')),
+      ...(relEntradaR.error ? [] : (relEntradaR.data || [])).map((r) => montarRelacao(r, 'entrada'))
+    ];
+    const outrasObras = (obrasR.error ? [] : (obrasR.data || []))
+      .filter((o) => o.id !== obra.id && o.livro_origem_id)
+      .map((o) => ({ obraID: o.id, livroID: o.livro_origem_id, titulo: o.titulo || '', autor: o.autor || '' }))
+      .sort((a, b) => a.titulo.localeCompare(b.titulo));
+    const sugeridasMapa = {};
+    (todasColecoesR.error ? [] : (todasColecoesR.data || [])).forEach((c) => {
+      if (c.nome && !sugeridasMapa[c.nome_chave]) sugeridasMapa[c.nome_chave] = c.nome;
+    });
+    const { data: livrosColecao } = await sb.from('livros').select('colecao');
+    (livrosColecao || []).forEach((l) => {
+      const nome = _normalizarNomeColecao(l.colecao);
+      if (nome && !sugeridasMapa[_chaveColecao(nome)]) sugeridasMapa[_chaveColecao(nome)] = nome;
+    });
     return {
       obra, edicoes, exemplares, leituras: leiturasR.data || [],
       conteudos, eventos,
       ultimaSessao: (sessaoR.data && sessaoR.data[0]) || null,
-      emprestimosAtivos: emprestimosR.data || []
+      emprestimosAtivos: emprestimosR.data || [],
+      colecoes, relacoes, outrasObras,
+      colecoesSugeridas: Object.values(sugeridasMapa).sort((a, b) => a.localeCompare(b))
     };
+  }
+
+  // ========== COLEÇÕES/SÉRIES MÚLTIPLAS + RELAÇÕES (Etapa 3) ==========
+  const PAPEIS_COLECAO = ['principal', 'prequela', 'sequela', 'spin-off', 'subsérie', 'companheiro', 'outro'];
+  const TIPOS_RELACAO = ['sequela', 'prequela', 'adaptação', 'comentário', 'mesmo universo',
+    'li por causa deste', 'inspirado em', 'resposta a', 'outro'];
+  // Grafia canônica: se já existe coleção com a mesma chave (caixa/
+  // acentos diferentes), usa a grafia já cadastrada.
+  async function _nomeCanonicoColecao(nome) {
+    const normalizado = _normalizarNomeColecao(nome);
+    const chave = _chaveColecao(normalizado);
+    const { data } = await sb.from('colecoes_livros').select('nome').eq('nome_chave', chave).limit(1);
+    if (data && data.length) return data[0].nome;
+    const { data: livrosCom } = await sb.from('livros').select('colecao');
+    const existente = (livrosCom || []).map((l) => _normalizarNomeColecao(l.colecao))
+      .find((n) => n && _chaveColecao(n) === chave);
+    return existente || normalizado;
+  }
+  function _patchColecaoLivro(c) {
+    const papel = PAPEIS_COLECAO.includes(c.papel) ? c.papel : 'principal';
+    return {
+      numero: _numOuNull(c.numero, { inteiro: true }),
+      total: _numOuNull(c.total, { inteiro: true }),
+      ordem_publicacao: _numOuNull(c.ordemPublicacao),
+      ordem_leitura: _numOuNull(c.ordemLeitura),
+      papel,
+      serie_pai: _normalizarNomeColecao(c.seriePai) || null,
+      observacao: (c.observacao || '').toString().trim() || null
+    };
+  }
+  async function adicionarColecaoLivro(dados) {
+    const { obra } = await _obraDoLivro(dados.livroID);
+    const c = dados.colecao || {};
+    if (!_normalizarNomeColecao(c.nome)) throw new Error('Informe o nome da coleção/série');
+    const nome = await _nomeCanonicoColecao(c.nome);
+    const chave = _chaveColecao(nome);
+    const { data: existente } = await sb.from('colecoes_livros').select('id')
+      .eq('livro_id', dados.livroID).eq('nome_chave', chave).maybeSingle();
+    if (existente) throw new Error('Este livro já está em "' + nome + '" — edite o vínculo existente.');
+    const { data, error } = await sb.from('colecoes_livros').insert({
+      livro_id: dados.livroID, obra_id: obra.id, nome, nome_chave: chave,
+      ..._patchColecaoLivro(c)
+    }).select('*').single();
+    if (error) throw new Error(error.message);
+    return { status: 'ok', colecao: data };
+  }
+  async function atualizarColecaoLivro(dados) {
+    const { livro } = await _obraDoLivro(dados.livroID);
+    const { data: existente } = await sb.from('colecoes_livros').select('*')
+      .eq('id', dados.id).maybeSingle();
+    if (!existente || existente.livro_id !== dados.livroID) {
+      throw new Error('Vínculo de coleção não pertence a este livro');
+    }
+    const c = dados.colecao || {};
+    if (!_normalizarNomeColecao(c.nome)) throw new Error('Informe o nome da coleção/série');
+    const nome = await _nomeCanonicoColecao(c.nome);
+    const chave = _chaveColecao(nome);
+    if (chave !== existente.nome_chave) {
+      const { data: duplicado } = await sb.from('colecoes_livros').select('id')
+        .eq('livro_id', dados.livroID).eq('nome_chave', chave).maybeSingle();
+      if (duplicado) throw new Error('Este livro já está em "' + nome + '".');
+    }
+    const patch = { nome, nome_chave: chave, ..._patchColecaoLivro(c), updated_at: new Date().toISOString() };
+    const { data, error } = await sb.from('colecoes_livros').update(patch)
+      .eq('id', dados.id).select('*').single();
+    if (error) throw new Error(error.message);
+    // Se era a coleção primária, a ficha (livros.colecao*) acompanha.
+    if (_chaveColecao(livro.colecao || '') === existente.nome_chave) {
+      const r = await sb.from('livros').update({
+        colecao: nome, colecao_numero: patch.numero, colecao_total: patch.total,
+        ultima_atualizacao: new Date().toISOString()
+      }).eq('id', dados.livroID);
+      if (r.error) throw new Error(r.error.message);
+    }
+    return { status: 'ok', colecao: data };
+  }
+  async function excluirColecaoLivro(dados) {
+    const { livro } = await _obraDoLivro(dados.livroID);
+    const { data: existente } = await sb.from('colecoes_livros').select('*')
+      .eq('id', dados.id).maybeSingle();
+    if (!existente || existente.livro_id !== dados.livroID) {
+      throw new Error('Vínculo de coleção não pertence a este livro');
+    }
+    const { error } = await sb.from('colecoes_livros').delete().eq('id', dados.id);
+    if (error) throw new Error(error.message);
+    if (_chaveColecao(livro.colecao || '') === existente.nome_chave) {
+      const r = await sb.from('livros').update({
+        colecao: null, colecao_numero: null, colecao_total: null,
+        ultima_atualizacao: new Date().toISOString()
+      }).eq('id', dados.livroID);
+      if (r.error) throw new Error(r.error.message);
+    }
+    return { status: 'ok' };
+  }
+  async function adicionarRelacaoObra(dados) {
+    const { obra } = await _obraDoLivro(dados.livroID);
+    const rel = dados.relacao || {};
+    if (!TIPOS_RELACAO.includes(rel.tipo)) throw new Error('Tipo de relação desconhecido');
+    if (!rel.livroDestinoID) throw new Error('Escolha a outra obra');
+    if (rel.livroDestinoID === dados.livroID) throw new Error('Uma obra não pode se relacionar consigo mesma');
+    // _obraDoLivro do destino só enxerga obras do próprio acervo (RLS).
+    const destino = await _obraDoLivro(rel.livroDestinoID);
+    if (destino.obra.id === obra.id) throw new Error('Uma obra não pode se relacionar consigo mesma');
+    const { data: existente } = await sb.from('relacoes_obras').select('id')
+      .eq('obra_origem_id', obra.id).eq('obra_destino_id', destino.obra.id)
+      .eq('tipo', rel.tipo).maybeSingle();
+    if (existente) throw new Error('Esta relação já existe.');
+    const { data, error } = await sb.from('relacoes_obras').insert({
+      obra_origem_id: obra.id, obra_destino_id: destino.obra.id,
+      livro_origem_id: dados.livroID, livro_destino_id: rel.livroDestinoID,
+      tipo: rel.tipo,
+      observacao: (rel.observacao || '').toString().trim() || null
+    }).select('*').single();
+    if (error) throw new Error(error.message);
+    return { status: 'ok', relacao: data };
+  }
+  async function excluirRelacaoObra(dados) {
+    const { obra } = await _obraDoLivro(dados.livroID);
+    const { data: existente } = await sb.from('relacoes_obras').select('*')
+      .eq('id', dados.id).maybeSingle();
+    if (!existente || (existente.obra_origem_id !== obra.id && existente.obra_destino_id !== obra.id)) {
+      throw new Error('Relação não pertence a esta obra');
+    }
+    const { error } = await sb.from('relacoes_obras').delete().eq('id', dados.id);
+    if (error) throw new Error(error.message);
+    return { status: 'ok' };
   }
   async function adicionarEdicao(dados) {
     const { obra } = await _obraDoLivro(dados.livroID);
@@ -1389,7 +1734,7 @@ const API = (() => {
       totalLivros: livrosData.length, livrosFinalizadosAno, livrosFinalizadosMes, metaLivros, percentualMeta,
       metaPaginas, metaMensal: metasPaginas.metaMensal, metaSemanal: metasPaginas.metaSemanal, metaDiaria: metasPaginas.metaDiaria,
       livroAtual, livrosLendo, paginasUltimos7Dias: paginasPorDia,
-      colecoes: _estatisticasColecoes(livrosData), obras: _progressoObras(livrosData)
+      colecoes: _estatisticasColecoes(livrosData, await _vinculosColecoes()), obras: _progressoObras(livrosData)
     };
   }
 
@@ -1508,7 +1853,7 @@ const API = (() => {
       velocidadeMensal: { labels: labelsMesesVelocidade, valores: velocidadeMensalValores },
       topAutores, topEditoras, topDiasLeitura, heatmap, insights, totalLivros: livrosAno.length,
       totalPaginas: paginasAno2, paginasAno: paginasAno2, totalHoras: (totalMinutosAno / 60).toFixed(1),
-      colecoes: _estatisticasColecoes(livrosRaw), obras: _progressoObras(livrosRaw)
+      colecoes: _estatisticasColecoes(livrosRaw, await _vinculosColecoes()), obras: _progressoObras(livrosRaw)
     };
   }
 
@@ -2287,13 +2632,13 @@ const API = (() => {
 
   // ========== BACKUP ==========
   async function exportarBackup() {
-    const tabelas = ['livros', 'obras', 'edicoes', 'exemplares', 'leituras', 'eventos_leitura', 'conteudos', 'sessoes', 'anotacoes', 'metas', 'conquistas', 'configuracoes', 'desejos', 'emprestimos', 'citacoes'];
+    const tabelas = ['livros', 'obras', 'edicoes', 'exemplares', 'leituras', 'eventos_leitura', 'conteudos', 'colecoes_livros', 'relacoes_obras', 'sessoes', 'anotacoes', 'metas', 'conquistas', 'configuracoes', 'desejos', 'emprestimos', 'citacoes'];
     const backup = {};
     for (const t of tabelas) backup[t] = await todos(t);
     return backup;
   }
   async function importarBackup(backupData) {
-    const tabelas = ['livros', 'obras', 'edicoes', 'exemplares', 'leituras', 'eventos_leitura', 'conteudos', 'sessoes', 'anotacoes', 'metas', 'conquistas', 'configuracoes', 'desejos', 'emprestimos', 'citacoes'];
+    const tabelas = ['livros', 'obras', 'edicoes', 'exemplares', 'leituras', 'eventos_leitura', 'conteudos', 'colecoes_livros', 'relacoes_obras', 'sessoes', 'anotacoes', 'metas', 'conquistas', 'configuracoes', 'desejos', 'emprestimos', 'citacoes'];
     for (const t of tabelas) {
       if (!backupData[t] || !backupData[t].length) continue;
       const linhas = backupData[t].map(({ user_id, ...resto }) => resto);
@@ -2447,6 +2792,11 @@ const API = (() => {
       case 'adicionarConteudo': return adicionarConteudo(dados);
       case 'atualizarConteudo': return atualizarConteudo(dados);
       case 'excluirConteudo': return excluirConteudo(dados);
+      case 'adicionarColecaoLivro': return adicionarColecaoLivro(dados);
+      case 'atualizarColecaoLivro': return atualizarColecaoLivro(dados);
+      case 'excluirColecaoLivro': return excluirColecaoLivro(dados);
+      case 'adicionarRelacaoObra': return adicionarRelacaoObra(dados);
+      case 'excluirRelacaoObra': return excluirRelacaoObra(dados);
       case 'updateSession': return atualizarSessao(dados.id, dados.sessao);
       case 'setLivroAtual': return setLivroAtual(dados.livroID);
       case 'calendario': return obterCalendarioLeitura(dados.ano, dados.mes);

@@ -208,7 +208,7 @@ const Estatisticas = (() => {
         `<div class="d-flex gap-2 flex-wrap mt-2">${o.volumes.map(v => `<div class="text-center" style="width:56px">${v.urlCapa ? `<img src="${v.urlCapa}" alt="Capa do volume ${v.numero}" class="img-fluid rounded shadow-sm" loading="lazy">` : '<i class="fas fa-book fa-2x text-muted"></i>'}<div class="small text-muted">vol. ${v.numero}<br>${Util.escapeHTML(v.status || '')}</div></div>`).join('')}</div>` +
         `<small class="text-muted">Conta como 1 livro lido só quando todos os volumes forem finalizados.</small></div>`;
     });
-    colecoes.forEach(c => {
+    colecoes.forEach((c, indiceColecao) => {
       const pct = c.total > 0 ? Math.round((c.lidos / c.total) * 100) : 0;
       const rotuloProximo = c.atual
         ? `Lendo agora: ${c.atual.numero ? 'nº ' + c.atual.numero + ' — ' : ''}${Util.escapeHTML(c.atual.titulo)}`
@@ -220,12 +220,37 @@ const Estatisticas = (() => {
       html += `<div class="mb-3"><div class="d-flex justify-content-between flex-wrap"><span><strong>${Util.escapeHTML(c.nome)}</strong> <span class="badge bg-info text-dark">coleção/série</span></span>` +
         `<span class="text-muted">${c.lidos} de ${c.total} lidos (${pct}%)${c.lendo ? ' · ' + c.lendo + ' lendo' : ''} · ${c.paginasLidas} de ${c.paginas} páginas</span></div>` +
         `<div class="progress mt-1" style="height:8px" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" aria-label="Progresso de ${Util.escapeHTML(c.nome)}"><div class="progress-bar bg-info" style="width:${pct}%"></div></div>` +
-        `<div class="d-flex gap-2 flex-wrap mt-2">${(c.livros || []).map(v => `<div class="text-center" style="width:56px">${v.urlCapa ? `<img src="${v.urlCapa}" alt="Capa de ${Util.escapeHTML(v.titulo)}" class="img-fluid rounded shadow-sm" loading="lazy">` : '<i class="fas fa-book fa-2x text-muted"></i>'}<div class="small text-muted">${v.numero ? 'nº ' + v.numero : ''}<br>${Util.escapeHTML(v.status || '')}</div></div>`).join('')}</div>` +
+        (c.temOrdemLeitura ? `<div class="btn-group btn-group-sm mt-2" role="group" aria-label="Ordem de ${Util.escapeHTML(c.nome)}">` +
+          `<button type="button" class="btn btn-outline-secondary active btn-ordem-colecao" data-colecao="${indiceColecao}" data-ordem="publicacao">Ordem de publicação</button>` +
+          `<button type="button" class="btn btn-outline-secondary btn-ordem-colecao" data-colecao="${indiceColecao}" data-ordem="leitura">Ordem de leitura</button></div>` : '') +
+        `<div class="d-flex gap-2 flex-wrap mt-2 capas-colecao" data-colecao="${indiceColecao}">${capasColecaoHtml(c.livros || [])}</div>` +
         `<small class="text-muted d-block mt-1">${rotuloProximo}</small>` +
         `${c.faltantes && c.faltantes.length ? `<small class="text-muted d-block">Faltam na coleção: nº ${c.faltantes.join(', nº ')} (de ${c.total}).</small>` : ''}` +
         `<small class="text-muted">Cada livro conta sozinho na contagem do ano.</small></div>`;
     });
     cont.innerHTML = html;
+    // Alternar publicação × leitura reordena só as capas daquela coleção.
+    cont.querySelectorAll('.btn-ordem-colecao').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const colecao = colecoes[Number(btn.dataset.colecao)];
+        if (!colecao) return;
+        const modo = btn.dataset.ordem;
+        const valor = (v) => {
+          if (modo === 'leitura' && v.ordemLeitura != null) return Number(v.ordemLeitura);
+          if (v.ordemPublicacao != null) return Number(v.ordemPublicacao);
+          return Number(v.numero) || Infinity;
+        };
+        const ordenados = (colecao.livros || []).slice().sort((a, b) =>
+          (valor(a) - valor(b)) || (a.titulo || '').localeCompare(b.titulo || ''));
+        const alvo = cont.querySelector(`.capas-colecao[data-colecao="${btn.dataset.colecao}"]`);
+        if (alvo) alvo.innerHTML = capasColecaoHtml(ordenados);
+        cont.querySelectorAll(`.btn-ordem-colecao[data-colecao="${btn.dataset.colecao}"]`)
+          .forEach(b => b.classList.toggle('active', b === btn));
+      });
+    });
+  }
+  function capasColecaoHtml(livrosColecao) {
+    return livrosColecao.map(v => `<div class="text-center" style="width:56px">${v.urlCapa ? `<img src="${v.urlCapa}" alt="Capa de ${Util.escapeHTML(v.titulo)}" class="img-fluid rounded shadow-sm" loading="lazy">` : '<i class="fas fa-book fa-2x text-muted"></i>'}<div class="small text-muted">${v.numero ? 'nº ' + v.numero : ''}${v.papel && v.papel !== 'principal' ? '<br>' + Util.escapeHTML(v.papel) : ''}<br>${Util.escapeHTML(v.status || '')}</div></div>`).join('');
   }
 
   function prepararContainers() {
