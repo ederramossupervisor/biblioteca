@@ -89,6 +89,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
   carregamentoInicial.catch(() => {}).finally(esconderSplash);
+  // Conquistas já merecidas pelo histórico: reconhece uma vez, em resumo
+  // único, sem travar a abertura (ver js/conquistas.js).
+  if (typeof Conquistas !== 'undefined') {
+    setTimeout(() => Conquistas.verificarAoAbrir(), 2500);
+  }
 
   // Atalhos de página (ex.: ?page=leitura)
   const urlParams = new URLSearchParams(window.location.search);

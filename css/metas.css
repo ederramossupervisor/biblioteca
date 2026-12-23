@@ -154,3 +154,147 @@
   font-size: 0.75rem;
   color: var(--text-secondary);
 }
+
+/* ===== Conquistas: resumo, quase lá, categorias e progresso ===== */
+.conquistas-resumo-cartao {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem;
+  margin-bottom: 1rem;
+  border: 1px solid #ffc107;
+  border-radius: var(--radius);
+  background: var(--bg-secondary);
+}
+.conquistas-resumo-numero {
+  font-size: 2.2rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+.conquistas-resumo-numero span {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.conquistas-resumo-texto { flex: 1; min-width: 0; }
+.conquistas-resumo-texto .progress { height: 10px; margin: 0.4rem 0; }
+.conquistas-resumo-texto small { color: var(--text-secondary); }
+.conquistas-secao-titulo {
+  font-size: 1rem;
+  font-weight: 700;
+  margin: 1.25rem 0 0.6rem;
+  color: var(--text-primary);
+}
+.conquistas-grade {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.75rem;
+}
+@media (min-width: 768px) {
+  .conquistas-grade { grid-template-columns: repeat(3, 1fr); }
+}
+@media (min-width: 1200px) {
+  .conquistas-grade { grid-template-columns: repeat(4, 1fr); }
+}
+.conquista-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  height: 100%;
+  cursor: default;
+}
+.conquista-card:not(.conquistada) .conquista-badge { opacity: 0.55; }
+.conquista-badge { font-size: 1.5rem; }
+.conquista-card.conquistada .conquista-badge { color: #b8860b; }
+.conquista-nome { font-size: 0.92rem; line-height: 1.25; }
+.conquista-descricao { color: var(--text-secondary); line-height: 1.35; }
+.conquista-progresso { width: 100%; height: 8px; margin-top: auto; }
+.conquista-progresso-texto { font-size: 0.78rem; }
+.conquistas-filtros {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin: 1rem 0 0.25rem;
+}
+.conquistas-filtros .btn { min-height: 44px; padding: 0.5rem 1rem; }
+
+/* ===== Aviso de conquista desbloqueada ===== */
+.conquista-aviso-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(0, 0, 0, 0.55);
+}
+.conquista-aviso-cartao {
+  width: 100%;
+  max-width: 420px;
+  max-height: 88vh;
+  overflow-y: auto;
+  padding: 1.5rem 1.25rem 1.25rem;
+  border-radius: var(--radius);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  text-align: center;
+  box-shadow: var(--shadow-lg);
+  animation: conquista-aviso-entra 0.25s ease-out;
+}
+@keyframes conquista-aviso-entra {
+  from { transform: scale(0.92) translateY(10px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+.conquista-aviso-trofeu {
+  width: 72px;
+  height: 72px;
+  margin: 0 auto 0.75rem;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 2rem;
+  color: #b8860b;
+  background: #fff3cd;
+  border: 2px solid #ffc107;
+}
+.conquista-aviso-cartao h2 { font-size: 1.3rem; font-weight: 800; margin-bottom: 0.25rem; }
+.conquista-aviso-subtitulo { color: var(--text-secondary); margin-bottom: 0.5rem; }
+.conquista-aviso-lista {
+  list-style: none;
+  margin: 1rem 0;
+  padding: 0;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.conquista-aviso-item {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+}
+.conquista-aviso-icone {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  color: #b8860b;
+  background: #fff3cd;
+}
+.conquista-aviso-texto { display: flex; flex-direction: column; min-width: 0; }
+.conquista-aviso-texto small { color: var(--text-secondary); line-height: 1.35; }
+.conquista-aviso-botoes { display: flex; gap: 0.6rem; }
+.conquista-aviso-botoes .btn { flex: 1; min-height: 48px; }

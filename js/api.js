@@ -1934,6 +1934,282 @@ const API = (() => {
     return { ano, heatmap };
   }
 
+  // ========== PERCEPÇÕES (insights em cartões) ==========
+  // Cada cartão nasce de dado real do usuário; sem dado suficiente, o
+  // cartão simplesmente não aparece. Formato: { icone, titulo, valor,
+  // texto, acao: { pagina, rotulo } | null }.
+  async function obterPercepcoes() {
+    const [livros, sessRaw, obras] = await Promise.all([
+      todos('livros'),
+      todos('sessoes', 'data,tempo,paginas_lidas,livro_id,hora_inicio'),
+      todos('obras', 'livro_origem_id,ano_primeira_publicacao,idioma_original').catch(() => [])
+    ]);
+    const ciclos = await _ciclosPorLivro();
+    const concluidos = _concluidosColapsados(livros, ciclos);
+    const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+    const fmt = (n) => Math.round(n).toLocaleString('pt-BR');
+    const cartoes = [];
+    const sessoes = (sessRaw || []).map((s) => ({
+      data: s.data ? parseDataLocal(s.data) : null, tempo: Number(s.tempo) || 0,
+      paginas: Number(s.paginas_lidas) || 0, livroID: s.livro_id || '',
+      minutosInicio: _paraMinutosDoDia(s.hora_inicio), temHora: !!s.hora_inicio
+    })).filter((s) => s.data && !isNaN(s.data.getTime()));
+    const paginasEntre = (inicio, fim) => sessoes
+      .filter((s) => s.data >= inicio && s.data < fim)
+      .reduce((soma, s) => soma + s.paginas, 0);
+    const diasAtras = (n) => { const d = new Date(hoje); d.setDate(d.getDate() - n); return d; };
+
+    // Ritmo recente × ritmo anterior
+    const pag30 = paginasEntre(diasAtras(30), diasAtras(-1));
+    const pag30Ant = paginasEntre(diasAtras(60), diasAtras(30));
+    if (pag30 > 0) {
+      const porDia = pag30 / 30;
+      let texto = `Nos últimos 30 dias você leu ${fmt(pag30)} páginas — média de ${porDia.toFixed(1).replace('.', ',')} por dia.`;
+      if (pag30Ant > 0) {
+        const variacao = Math.round(((pag30 - pag30Ant) / pag30Ant) * 100);
+        texto += variacao === 0
+          ? ' Mesmo ritmo dos 30 dias anteriores.'
+          : ` ${variacao > 0 ? '▲' : '▼'} ${Math.abs(variacao)}% em relação aos 30 dias anteriores (${fmt(pag30Ant)} páginas).`;
+      }
+      cartoes.push({ icone: 'fa-gauge-high', titulo: 'Seu ritmo agora', valor: `${porDia.toFixed(1).replace('.', ',')} pág/dia`, texto, acao: null });
+    }
+
+    // Previsão de término do livro atual (ritmo dos últimos 28 dias)
+    const lendo = livros.filter((l) => l.status === 'Lendo' || l.status === 'Relendo');
+    const pag28 = paginasEntre(diasAtras(28), diasAtras(-1));
+    const ritmoDia = pag28 > 0 ? pag28 / 28 : 0;
+    if (lendo.length > 0 && ritmoDia > 0) {
+      const atual = lendo.slice().sort((a, b) =>
+        (Number(b.paginas_lidas) || 0) - (Number(a.paginas_lidas) || 0))[0];
+      const restantes = (Number(atual.numero_paginas) || 0) - (Number(atual.paginas_lidas) || 0);
+      if (restantes > 0) {
+        const dias = Math.ceil(restantes / ritmoDia);
+        const dataPrev = diasAtras(-dias);
+        cartoes.push({
+          icone: 'fa-flag-checkered', titulo: 'Previsão de término',
+          valor: dataPrev.toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' }),
+          texto: `Faltam ${fmt(restantes)} páginas de “${atual.titulo}”. Mantendo o ritmo dos últimos 28 dias, você termina em cerca de ${dias} ${dias === 1 ? 'dia' : 'dias'}.`,
+          acao: { pagina: 'biblioteca', rotulo: 'Ver na biblioteca' }
+        });
+      }
+    }
+
+    // Fila "Quero ler" no ritmo atual
+    const fila = livros.filter((l) => l.status === 'Quero ler');
+    const paginasFila = fila.reduce((soma, l) => soma + (Number(l.numero_paginas) || 0), 0);
+    if (fila.length > 0 && paginasFila > 0 && ritmoDia > 0) {
+      const meses = (paginasFila / ritmoDia) / 30;
+      cartoes.push({
+        icone: 'fa-list-ol', titulo: 'Sua fila de leitura',
+        valor: `${fila.length} ${fila.length === 1 ? 'livro' : 'livros'}`,
+        texto: `São ${fmt(paginasFila)} páginas esperando. No seu ritmo atual, é leitura para cerca de ${meses < 1 ? 'menos de um mês' : meses.toFixed(1).replace('.', ',') + ' meses'} — sem contar o que entrar na fila.`,
+        acao: { pagina: 'biblioteca', rotulo: 'Ver a fila' }
+      });
+    }
+
+    // Comparativo ano a ano (mesmo período)
+    const anoAtual = hoje.getFullYear();
+    const concluidosAno = concluidos.filter((c) => c.dataTermino && c.dataTermino.getFullYear() === anoAtual).length;
+    const limiteAnoPassado = new Date(anoAtual - 1, hoje.getMonth(), hoje.getDate());
+    const concluidosAnoPassado = concluidos.filter((c) =>
+      c.dataTermino && c.dataTermino.getFullYear() === anoAtual - 1 && c.dataTermino <= limiteAnoPassado).length;
+    if (concluidosAno > 0 || concluidosAnoPassado > 0) {
+      const diferenca = concluidosAno - concluidosAnoPassado;
+      cartoes.push({
+        icone: 'fa-scale-balanced', titulo: `${anoAtual} × ${anoAtual - 1}`,
+        valor: `${concluidosAno} × ${concluidosAnoPassado}`,
+        texto: diferenca === 0
+          ? `Você está empatado com o ano passado nesta altura do ano: ${concluidosAno} livros finalizados.`
+          : `Nesta altura de ${anoAtual - 1} você tinha finalizado ${concluidosAnoPassado}; agora são ${concluidosAno} — ${Math.abs(diferenca)} ${diferenca > 0 ? 'a mais' : 'a menos'}.`,
+        acao: null
+      });
+    }
+
+    // Mês atual × mês anterior (páginas)
+    const inicioMes = new Date(anoAtual, hoje.getMonth(), 1);
+    const inicioMesAnt = new Date(anoAtual, hoje.getMonth() - 1, 1);
+    const pagMes = paginasEntre(inicioMes, diasAtras(-1));
+    const pagMesAntMesmoDia = paginasEntre(inicioMesAnt, new Date(anoAtual, hoje.getMonth() - 1, hoje.getDate() + 1));
+    if (pagMes > 0 && pagMesAntMesmoDia > 0) {
+      const variacao = Math.round(((pagMes - pagMesAntMesmoDia) / pagMesAntMesmoDia) * 100);
+      cartoes.push({
+        icone: 'fa-calendar-day', titulo: 'Este mês × mês passado',
+        valor: `${fmt(pagMes)} páginas`,
+        texto: `Até o dia ${hoje.getDate()} do mês passado eram ${fmt(pagMesAntMesmoDia)} páginas — você está ${variacao === 0 ? 'no mesmo ritmo' : (variacao > 0 ? variacao + '% acima' : Math.abs(variacao) + '% abaixo')}.`,
+        acao: null
+      });
+    }
+
+    // Autor, gênero e século dominantes entre os finalizados
+    const finalizadosRaw = livros.filter((l) => l.status === 'Finalizado');
+    const dominante = (valores) => {
+      const cont = {};
+      valores.forEach((v) => { const chave = (v || '').toString().trim(); if (chave) cont[chave] = (cont[chave] || 0) + 1; });
+      const ordenado = Object.entries(cont).sort((a, b) => b[1] - a[1]);
+      return ordenado.length ? { nome: ordenado[0][0], total: ordenado[0][1], distintos: ordenado.length } : null;
+    };
+    const autorTop = dominante(finalizadosRaw.map((l) => l.autor));
+    if (autorTop && autorTop.total >= 2) {
+      cartoes.push({
+        icone: 'fa-pen-nib', titulo: 'Autor mais lido',
+        valor: autorTop.nome,
+        texto: `${autorTop.total} dos seus ${finalizadosRaw.length} livros finalizados são dele(a) — ${Math.round((autorTop.total / finalizadosRaw.length) * 100)}% das suas leituras, entre ${autorTop.distintos} autores diferentes.`,
+        acao: null
+      });
+    }
+    const generoTop = dominante(finalizadosRaw.map((l) => l.genero));
+    if (generoTop) {
+      const generosNaBiblioteca = new Set(livros.map((l) => (l.genero || '').toString().trim()).filter(Boolean));
+      const generosLidos = new Set(finalizadosRaw.map((l) => (l.genero || '').toString().trim()).filter(Boolean));
+      const naoLidos = Array.from(generosNaBiblioteca).filter((g) => !generosLidos.has(g));
+      cartoes.push({
+        icone: 'fa-shapes', titulo: 'Gênero dominante',
+        valor: generoTop.nome,
+        texto: `${generoTop.total} livros finalizados (${Math.round((generoTop.total / Math.max(1, finalizadosRaw.length)) * 100)}%).` +
+          (naoLidos.length ? ` Na estante, ainda sem nenhum finalizado: ${naoLidos.slice(0, 3).join(', ')}.` : ''),
+        acao: null
+      });
+    }
+    const obraPorLivro = {};
+    (obras || []).forEach((o) => { if (o.livro_origem_id) obraPorLivro[o.livro_origem_id] = o; });
+    const seculoDe = (anoPub) => anoPub > 0 ? Math.ceil(anoPub / 100) : -Math.ceil(Math.abs(anoPub) / 100);
+    const seculosLidos = finalizadosRaw
+      .map((l) => Number((obraPorLivro[l.id] || {}).ano_primeira_publicacao) || 0)
+      .filter((a) => a !== 0).map(seculoDe);
+    if (seculosLidos.length >= 3) {
+      const top = dominante(seculosLidos.map(String));
+      const rotuloSeculo = (s) => {
+        const n = Number(s);
+        const romanos = { 1: 'I', 2: 'II', 3: 'III', 4: 'IV', 5: 'V', 6: 'VI', 7: 'VII', 8: 'VIII', 9: 'IX', 10: 'X', 11: 'XI', 12: 'XII', 13: 'XIII', 14: 'XIV', 15: 'XV', 16: 'XVI', 17: 'XVII', 18: 'XVIII', 19: 'XIX', 20: 'XX', 21: 'XXI' };
+        return 'século ' + (romanos[Math.abs(n)] || Math.abs(n)) + (n < 0 ? ' a.C.' : '');
+      };
+      cartoes.push({
+        icone: 'fa-hourglass-half', titulo: 'Século mais presente',
+        valor: rotuloSeculo(top.nome),
+        texto: `${top.total} dos livros que você finalizou foram publicados originalmente nesse século. No total, suas leituras atravessam ${top.distintos} séculos.`,
+        acao: null
+      });
+    }
+
+    // Tempo típico por livro e por sessão
+    const duracoes = finalizadosRaw
+      .filter((l) => l.data_inicio && l.data_termino)
+      .map((l) => Math.round((parseDataLocal(l.data_termino) - parseDataLocal(l.data_inicio)) / 86400000))
+      .filter((d) => d >= 0).sort((a, b) => a - b);
+    if (duracoes.length >= 3) {
+      const mediana = duracoes[Math.floor(duracoes.length / 2)];
+      cartoes.push({
+        icone: 'fa-stopwatch', titulo: 'Tempo típico por livro',
+        valor: `${mediana} ${mediana === 1 ? 'dia' : 'dias'}`,
+        texto: `Metade dos seus livros finalizados levou até ${mediana} dias do início ao fim (mediana de ${duracoes.length} livros com datas registradas).`,
+        acao: null
+      });
+    }
+    const sessoesComTempo = sessoes.filter((s) => s.tempo > 0);
+    if (sessoesComTempo.length >= 5) {
+      const tempoMedio = sessoesComTempo.reduce((soma, s) => soma + s.tempo, 0) / sessoesComTempo.length;
+      const pagMedia = sessoesComTempo.reduce((soma, s) => soma + s.paginas, 0) / sessoesComTempo.length;
+      cartoes.push({
+        icone: 'fa-coffee', titulo: 'Sua sessão típica',
+        valor: `${Math.round(tempoMedio)} min`,
+        texto: `Em média, cada sessão rende ${pagMedia.toFixed(1).replace('.', ',')} páginas em ${Math.round(tempoMedio)} minutos (${sessoesComTempo.length} sessões registradas).`,
+        acao: null
+      });
+    }
+
+    // Dia da semana e horário de pico
+    if (sessoes.length >= 10) {
+      const nomesDias = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+      const pagPorDiaSemana = [0, 0, 0, 0, 0, 0, 0];
+      sessoes.forEach((s) => { pagPorDiaSemana[s.data.getDay()] += s.paginas; });
+      const melhorDia = pagPorDiaSemana.indexOf(Math.max(...pagPorDiaSemana));
+      const comHora = sessoes.filter((s) => s.temHora);
+      let textoHorario = '';
+      if (comHora.length >= 10) {
+        const periodos = { 'de manhã': 0, 'à tarde': 0, 'à noite': 0, 'de madrugada': 0 };
+        comHora.forEach((s) => {
+          const h = s.minutosInicio / 60;
+          if (h >= 5 && h < 12) periodos['de manhã'] += s.paginas;
+          else if (h >= 12 && h < 18) periodos['à tarde'] += s.paginas;
+          else if (h >= 18) periodos['à noite'] += s.paginas;
+          else periodos['de madrugada'] += s.paginas;
+        });
+        const melhorPeriodo = Object.entries(periodos).sort((a, b) => b[1] - a[1])[0];
+        if (melhorPeriodo[1] > 0) textoHorario = ` E o seu horário de pico é ${melhorPeriodo[0]}.`;
+      }
+      cartoes.push({
+        icone: 'fa-calendar-week', titulo: 'Quando você mais lê',
+        valor: nomesDias[melhorDia],
+        texto: `${fmt(pagPorDiaSemana[melhorDia])} páginas lidas em ${nomesDias[melhorDia]}s, mais que em qualquer outro dia da semana.${textoHorario}`,
+        acao: null
+      });
+    }
+
+    // Série/coleção mais avançada e próximo da fila
+    const colecoes = _estatisticasColecoes(livros, await _vinculosColecoes())
+      .filter((c) => c.total > 1 && c.lidos > 0 && c.lidos < c.total)
+      .sort((a, b) => (b.lidos / b.total) - (a.lidos / a.total));
+    if (colecoes.length > 0) {
+      const c = colecoes[0];
+      cartoes.push({
+        icone: 'fa-layer-group', titulo: 'Série mais avançada',
+        valor: `${c.lidos} de ${c.total}`,
+        texto: `“${c.nome}” está a ${c.total - c.lidos} ${c.total - c.lidos === 1 ? 'livro' : 'livros'} do fim.` +
+          (c.proximo ? ` O próximo é ${c.proximo.numero ? 'o nº ' + c.proximo.numero + ', ' : ''}“${c.proximo.titulo}”.` : ''),
+        acao: { pagina: 'biblioteca', rotulo: 'Ver na biblioteca' }
+      });
+    }
+
+    // Catalogação pendente
+    const semIsbn = livros.filter((l) => !l.isbn).length;
+    const semCapa = livros.filter((l) => !(l.url_capa || l.imagem_capa)).length;
+    const semAnoOriginal = livros.filter((l) => !Number((obraPorLivro[l.id] || {}).ano_primeira_publicacao)).length;
+    if (livros.length > 0 && (semIsbn > 0 || semCapa > 0 || semAnoOriginal > 0)) {
+      const partes = [];
+      if (semIsbn) partes.push(`${semIsbn} sem ISBN`);
+      if (semCapa) partes.push(`${semCapa} sem capa`);
+      if (semAnoOriginal) partes.push(`${semAnoOriginal} sem ano de primeira publicação`);
+      cartoes.push({
+        icone: 'fa-clipboard-check', titulo: 'Catalogação pendente',
+        valor: `${semIsbn + semCapa + semAnoOriginal} itens`,
+        texto: `Dos seus ${livros.length} livros: ${partes.join(', ')}. A auditoria mostra exatamente onde mexer.`,
+        acao: { pagina: 'auditoria', rotulo: 'Abrir auditoria' }
+      });
+    }
+
+    // Curiosidades: maior e menor finalizado
+    const comPaginas = finalizadosRaw.filter((l) => (Number(l.numero_paginas) || 0) > 0);
+    if (comPaginas.length >= 2) {
+      const maior = comPaginas.reduce((a, b) => (Number(a.numero_paginas) > Number(b.numero_paginas) ? a : b));
+      const menor = comPaginas.reduce((a, b) => (Number(a.numero_paginas) < Number(b.numero_paginas) ? a : b));
+      cartoes.push({
+        icone: 'fa-ruler-vertical', titulo: 'Do maior ao menor',
+        valor: `${fmt(maior.numero_paginas)} × ${fmt(menor.numero_paginas)} pág.`,
+        texto: `Seu maior livro finalizado é “${maior.titulo}” (${fmt(maior.numero_paginas)} páginas); o menor, “${menor.titulo}” (${fmt(menor.numero_paginas)}).`,
+        acao: null
+      });
+    }
+
+    // Próxima conquista perto de fechar
+    try {
+      const catalogo = await _catalogoConquistasComProgresso();
+      const proximas = catalogo
+        .filter((c) => !c.obtida && c.percentual >= 50)
+        .sort((a, b) => b.percentual - a.percentual);
+      if (proximas.length > 0) {
+        const p = proximas[0];
+        cartoes.push({
+          icone: 'fa-trophy', titulo: 'Conquista quase lá',
+          valor: `${p.percentual}%`,
+          texto: `“${p.nome}” está em ${fmt(p.progresso)} de ${fmt(p.meta)} ${p.unidade}. ${p.descricao}.`,
+          acao: { pagina: 'metas', rotulo: 'Ver conquistas' }
+        });
+      }
+    } catch (e) { console.warn('Próxima conquista não calculada:', e); }
+
+    return cartoes;
+  }
+
   // ========== INSIGHTS AVANÇADOS ==========
   async function obterInsightsAvancados() {
     const livrosRaw = await todos('livros', 'id,genero,nota,status,data_inicio,data_termino');
@@ -2171,117 +2447,309 @@ const API = (() => {
   }
 
   // ========== CONQUISTAS ==========
-  async function verificarConquistas() {
-    const conqData = await todos('conquistas', 'nome');
-    const conquistasExistentes = {};
-    conqData.forEach((c) => { conquistasExistentes[c.nome] = true; });
+  // Catálogo único (fonte da verdade): nome, categoria, ícone, descrição,
+  // meta e a métrica que mede o progresso. As 31 conquistas antigas foram
+  // mantidas com o mesmo nome (o banco guarda só nome/descrição/data);
+  // as novas ampliam volume, ritmo, diversidade, profundidade,
+  // catalogação e hábitos. Progresso respeita a contagem do Eder: obra em
+  // volumes só conta quando completa; coleção/série, cada livro sozinho.
+  const CATALOGO_CONQUISTAS = [
+    // Volume de leitura
+    { nome: 'Primeiro livro', categoria: 'Volume de leitura', icone: 'fa-book', descricao: 'Finalizar o primeiro livro', meta: 1, metrica: 'livrosFinalizados', unidade: 'livro(s)' },
+    { nome: 'Leitor iniciante', categoria: 'Volume de leitura', icone: 'fa-book-open', descricao: 'Finalizar 5 livros', meta: 5, metrica: 'livrosFinalizados', unidade: 'livros' },
+    { nome: 'Leitor dedicado', categoria: 'Volume de leitura', icone: 'fa-award', descricao: 'Finalizar 10 livros', meta: 10, metrica: 'livrosFinalizados', unidade: 'livros' },
+    { nome: 'Devorador de livros', categoria: 'Volume de leitura', icone: 'fa-fire', descricao: 'Finalizar 20 livros', meta: 20, metrica: 'livrosFinalizados', unidade: 'livros' },
+    { nome: 'Leitor de fôlego', categoria: 'Volume de leitura', icone: 'fa-wind', descricao: 'Finalizar 30 livros', meta: 30, metrica: 'livrosFinalizados', unidade: 'livros' },
+    { nome: 'Meio século de livros', categoria: 'Volume de leitura', icone: 'fa-medal', descricao: 'Finalizar 50 livros', meta: 50, metrica: 'livrosFinalizados', unidade: 'livros' },
+    { nome: 'Setenta e cinco histórias', categoria: 'Volume de leitura', icone: 'fa-bookmark', descricao: 'Finalizar 75 livros', meta: 75, metrica: 'livrosFinalizados', unidade: 'livros' },
+    { nome: 'Centenário', categoria: 'Volume de leitura', icone: 'fa-crown', descricao: 'Finalizar 100 livros', meta: 100, metrica: 'livrosFinalizados', unidade: 'livros' },
+    { nome: 'Ano de ouro', categoria: 'Volume de leitura', icone: 'fa-sun', descricao: 'Finalizar 25 livros num mesmo ano', meta: 25, metrica: 'livrosMelhorAno', unidade: 'livros no melhor ano' },
+    { nome: 'Ano extraordinário', categoria: 'Volume de leitura', icone: 'fa-star', descricao: 'Finalizar 40 livros num mesmo ano', meta: 40, metrica: 'livrosMelhorAno', unidade: 'livros no melhor ano' },
+    { nome: 'Biblioteca viva', categoria: 'Volume de leitura', icone: 'fa-layer-group', descricao: 'Ter 50 livros cadastrados na calixteca', meta: 50, metrica: 'livrosCadastrados', unidade: 'livros cadastrados' },
+    { nome: 'Acervo de respeito', categoria: 'Volume de leitura', icone: 'fa-archive', descricao: 'Ter 100 livros cadastrados na calixteca', meta: 100, metrica: 'livrosCadastrados', unidade: 'livros cadastrados' },
+    { nome: 'Página 1000', categoria: 'Volume de leitura', icone: 'fa-file-alt', descricao: 'Ler 1.000 páginas', meta: 1000, metrica: 'totalPaginasLidas', unidade: 'páginas' },
+    { nome: 'Página 5000', categoria: 'Volume de leitura', icone: 'fa-copy', descricao: 'Ler 5.000 páginas', meta: 5000, metrica: 'totalPaginasLidas', unidade: 'páginas' },
+    { nome: 'Página 10000', categoria: 'Volume de leitura', icone: 'fa-layer-group', descricao: 'Ler 10.000 páginas', meta: 10000, metrica: 'totalPaginasLidas', unidade: 'páginas' },
+    { nome: 'Página 15000', categoria: 'Volume de leitura', icone: 'fa-layer-group', descricao: 'Ler 15.000 páginas', meta: 15000, metrica: 'totalPaginasLidas', unidade: 'páginas' },
+    { nome: 'Página 20000', categoria: 'Volume de leitura', icone: 'fa-layer-group', descricao: 'Ler 20.000 páginas', meta: 20000, metrica: 'totalPaginasLidas', unidade: 'páginas' },
+    { nome: 'Página 30000', categoria: 'Volume de leitura', icone: 'fa-mountain', descricao: 'Ler 30.000 páginas', meta: 30000, metrica: 'totalPaginasLidas', unidade: 'páginas' },
+    { nome: 'Página 50000', categoria: 'Volume de leitura', icone: 'fa-rocket', descricao: 'Ler 50.000 páginas', meta: 50000, metrica: 'totalPaginasLidas', unidade: 'páginas' },
+    // Ritmo e constância
+    { nome: 'Maratona de 7 dias', categoria: 'Ritmo e constância', icone: 'fa-calendar-check', descricao: 'Ler por 7 dias consecutivos', meta: 7, metrica: 'maiorSequencia', unidade: 'dias seguidos' },
+    { nome: 'Maratona de 30 dias', categoria: 'Ritmo e constância', icone: 'fa-calendar-alt', descricao: 'Ler por 30 dias consecutivos', meta: 30, metrica: 'maiorSequencia', unidade: 'dias seguidos' },
+    { nome: 'Sequência de 100 dias', categoria: 'Ritmo e constância', icone: 'fa-fire', descricao: 'Ler por 100 dias consecutivos', meta: 100, metrica: 'maiorSequencia', unidade: 'dias seguidos' },
+    { nome: 'Cinquenta dias de leitura', categoria: 'Ritmo e constância', icone: 'fa-calendar-day', descricao: 'Registrar leitura em 50 dias diferentes', meta: 50, metrica: 'diasComLeitura', unidade: 'dias' },
+    { nome: 'Cem dias de leitura', categoria: 'Ritmo e constância', icone: 'fa-calendar-week', descricao: 'Registrar leitura em 100 dias diferentes', meta: 100, metrica: 'diasComLeitura', unidade: 'dias' },
+    { nome: 'Duzentos dias de leitura', categoria: 'Ritmo e constância', icone: 'fa-calendar', descricao: 'Registrar leitura em 200 dias diferentes', meta: 200, metrica: 'diasComLeitura', unidade: 'dias' },
+    { nome: 'Um ano de dias lidos', categoria: 'Ritmo e constância', icone: 'fa-infinity', descricao: 'Registrar leitura em 365 dias diferentes', meta: 365, metrica: 'diasComLeitura', unidade: 'dias' },
+    { nome: 'Mês presente', categoria: 'Ritmo e constância', icone: 'fa-calendar-plus', descricao: 'Ler em 20 dias de um mesmo mês', meta: 20, metrica: 'diasMelhorMes', unidade: 'dias no melhor mês' },
+    { nome: 'Retorno triunfal', categoria: 'Ritmo e constância', icone: 'fa-undo-alt', descricao: 'Voltar a ler depois de uma pausa de 14 dias ou mais', meta: 1, metrica: 'retornosAposPausa', unidade: 'retorno(s)' },
+    { nome: 'Leitor de fim de semana', categoria: 'Ritmo e constância', icone: 'fa-umbrella-beach', descricao: 'Ler em 10 sábados ou domingos diferentes', meta: 10, metrica: 'diasFimDeSemana', unidade: 'dias' },
+    { nome: 'Madrugador', categoria: 'Ritmo e constância', icone: 'fa-cloud-sun', descricao: 'Fazer 5 sessões começando antes das 7h', meta: 5, metrica: 'sessoesMadrugadaCedo', unidade: 'sessões' },
+    { nome: 'Leitor noturno', categoria: 'Ritmo e constância', icone: 'fa-moon', descricao: 'Ler durante a noite (após as 22h ou antes das 5h)', meta: 1, metrica: 'sessoesNoturnas', unidade: 'sessão(ões)' },
+    { nome: 'Coruja leitora', categoria: 'Ritmo e constância', icone: 'fa-binoculars', descricao: 'Fazer 10 sessões noturnas (após as 22h ou antes das 5h)', meta: 10, metrica: 'sessoesNoturnas', unidade: 'sessões' },
+    // Diversidade
+    { nome: 'Diversidade literária', categoria: 'Diversidade', icone: 'fa-rainbow', descricao: 'Ler 5 gêneros diferentes', meta: 5, metrica: 'generos', unidade: 'gêneros' },
+    { nome: 'Paladar amplo', categoria: 'Diversidade', icone: 'fa-utensils', descricao: 'Ler 10 gêneros diferentes', meta: 10, metrica: 'generos', unidade: 'gêneros' },
+    { nome: 'Explorador de subgêneros', categoria: 'Diversidade', icone: 'fa-compass', descricao: 'Ler 8 subgêneros diferentes', meta: 8, metrica: 'subgeneros', unidade: 'subgêneros' },
+    { nome: 'Leitor global', categoria: 'Diversidade', icone: 'fa-globe-americas', descricao: 'Ler livros em 3 idiomas diferentes', meta: 3, metrica: 'idiomas', unidade: 'idiomas' },
+    { nome: 'Poliglota de poltrona', categoria: 'Diversidade', icone: 'fa-language', descricao: 'Ler obras escritas originalmente em 5 idiomas diferentes', meta: 5, metrica: 'idiomasOriginais', unidade: 'idiomas originais' },
+    { nome: 'Torre de Babel', categoria: 'Diversidade', icone: 'fa-landmark', descricao: 'Ler obras escritas originalmente em 10 idiomas diferentes', meta: 10, metrica: 'idiomasOriginais', unidade: 'idiomas originais' },
+    { nome: 'Viajante literário', categoria: 'Diversidade', icone: 'fa-map-marked-alt', descricao: 'Ler autores de 3 nacionalidades diferentes', meta: 3, metrica: 'nacionalidades', unidade: 'nacionalidades' },
+    { nome: 'Passaporte carimbado', categoria: 'Diversidade', icone: 'fa-passport', descricao: 'Ler autores de 10 nacionalidades diferentes', meta: 10, metrica: 'nacionalidades', unidade: 'nacionalidades' },
+    { nome: 'Cidadão do mundo', categoria: 'Diversidade', icone: 'fa-earth-americas', descricao: 'Ler autores de 15 nacionalidades diferentes', meta: 15, metrica: 'nacionalidades', unidade: 'nacionalidades' },
+    { nome: 'Viajante do tempo', categoria: 'Diversidade', icone: 'fa-hourglass', descricao: 'Ler obras publicadas originalmente em 5 séculos diferentes', meta: 5, metrica: 'seculos', unidade: 'séculos' },
+    { nome: 'Historiador de poltrona', categoria: 'Diversidade', icone: 'fa-scroll', descricao: 'Ler obras publicadas originalmente em 8 séculos diferentes', meta: 8, metrica: 'seculos', unidade: 'séculos' },
+    { nome: 'Vinte vozes', categoria: 'Diversidade', icone: 'fa-users', descricao: 'Ler 20 autores diferentes', meta: 20, metrica: 'autores', unidade: 'autores' },
+    { nome: 'Quarenta vozes', categoria: 'Diversidade', icone: 'fa-comments', descricao: 'Ler 40 autores diferentes', meta: 40, metrica: 'autores', unidade: 'autores' },
+    // Profundidade
+    { nome: 'Livro gigante', categoria: 'Profundidade', icone: 'fa-weight-hanging', descricao: 'Finalizar um livro com mais de 500 páginas', meta: 1, metrica: 'livrosComMais500', unidade: 'livro(s)' },
+    { nome: 'Cinco livros grandes', categoria: 'Profundidade', icone: 'fa-book-bookmark', descricao: 'Finalizar 5 livros com mais de 500 páginas', meta: 5, metrica: 'livrosComMais500', unidade: 'livros' },
+    { nome: 'Sete livros médios', categoria: 'Profundidade', icone: 'fa-book-reader', descricao: 'Finalizar 7 livros com mais de 400 páginas', meta: 7, metrica: 'livrosComMais400', unidade: 'livros' },
+    { nome: 'Dez livros compactos', categoria: 'Profundidade', icone: 'fa-th-list', descricao: 'Finalizar 10 livros com mais de 300 páginas', meta: 10, metrica: 'livrosComMais300', unidade: 'livros' },
+    { nome: 'Livro gigante plus', categoria: 'Profundidade', icone: 'fa-book', descricao: 'Finalizar um livro com mais de 1.000 páginas', meta: 1, metrica: 'livrosComMais1000', unidade: 'livro(s)' },
+    { nome: 'Colecionador de clássicos', categoria: 'Profundidade', icone: 'fa-landmark', descricao: 'Ler 3 livros clássicos', meta: 3, metrica: 'classicos', unidade: 'clássicos' },
+    { nome: 'Colecionador de clássicos avançado', categoria: 'Profundidade', icone: 'fa-university', descricao: 'Ler 25 livros clássicos', meta: 25, metrica: 'classicos', unidade: 'clássicos' },
+    { nome: 'Série completa', categoria: 'Profundidade', icone: 'fa-flag-checkered', descricao: 'Concluir todos os livros de uma série ou coleção', meta: 1, metrica: 'seriesCompletas', unidade: 'série(s)' },
+    { nome: 'Colecionador serial', categoria: 'Profundidade', icone: 'fa-trophy', descricao: 'Concluir 3 séries ou coleções inteiras', meta: 3, metrica: 'seriesCompletas', unidade: 'séries' },
+    { nome: 'Obra inteira', categoria: 'Profundidade', icone: 'fa-layer-group', descricao: 'Finalizar todos os volumes de uma obra', meta: 1, metrica: 'obrasVolumesCompletas', unidade: 'obra(s)' },
+    { nome: 'Releitor', categoria: 'Profundidade', icone: 'fa-redo-alt', descricao: 'Concluir a releitura de um livro', meta: 1, metrica: 'releiturasConcluidas', unidade: 'releitura(s)' },
+    { nome: 'Releitor convicto', categoria: 'Profundidade', icone: 'fa-sync-alt', descricao: 'Concluir 3 releituras', meta: 3, metrica: 'releiturasConcluidas', unidade: 'releituras' },
+    // Catalogação
+    { nome: 'Fichas caprichadas', categoria: 'Catalogação', icone: 'fa-id-card', descricao: 'Ter 10 livros com ficha completa (título original, ano de primeira publicação, idioma original, ISBN, capa e gênero)', meta: 10, metrica: 'fichasCompletas', unidade: 'fichas' },
+    { nome: 'Catalogador', categoria: 'Catalogação', icone: 'fa-folder-open', descricao: 'Ter 25 livros com ficha completa', meta: 25, metrica: 'fichasCompletas', unidade: 'fichas' },
+    { nome: 'Bibliotecário', categoria: 'Catalogação', icone: 'fa-book-open', descricao: 'Ter 50 livros com ficha completa', meta: 50, metrica: 'fichasCompletas', unidade: 'fichas' },
+    { nome: 'Capas em dia', categoria: 'Catalogação', icone: 'fa-image', descricao: 'Ter capa em 90% dos livros cadastrados', meta: 90, metrica: 'pctComCapa', unidade: '% com capa' },
+    { nome: 'ISBN em dia', categoria: 'Catalogação', icone: 'fa-barcode', descricao: 'Ter ISBN em 75% dos livros cadastrados', meta: 75, metrica: 'pctComIsbn', unidade: '% com ISBN' },
+    // Hábitos e metas
+    { nome: 'Favorito', categoria: 'Hábitos e metas', icone: 'fa-star', descricao: 'Marcar um livro como favorito', meta: 1, metrica: 'favoritos', unidade: 'favorito(s)' },
+    { nome: 'Prateleira de favoritos', categoria: 'Hábitos e metas', icone: 'fa-heart', descricao: 'Ter 10 livros favoritos', meta: 10, metrica: 'favoritos', unidade: 'favoritos' },
+    { nome: 'Anotador', categoria: 'Hábitos e metas', icone: 'fa-pen', descricao: 'Fazer 10 anotações', meta: 10, metrica: 'anotacoes', unidade: 'anotações' },
+    { nome: 'Cronista da leitura', categoria: 'Hábitos e metas', icone: 'fa-feather-alt', descricao: 'Fazer 50 anotações', meta: 50, metrica: 'anotacoes', unidade: 'anotações' },
+    { nome: 'Cem sessões', categoria: 'Hábitos e metas', icone: 'fa-coffee', descricao: 'Registrar 100 sessões de leitura', meta: 100, metrica: 'sessoes', unidade: 'sessões' },
+    { nome: 'Quinhentas sessões', categoria: 'Hábitos e metas', icone: 'fa-mug-hot', descricao: 'Registrar 500 sessões de leitura', meta: 500, metrica: 'sessoes', unidade: 'sessões' },
+    { nome: 'Leitor constante', categoria: 'Hábitos e metas', icone: 'fa-hourglass-half', descricao: 'Acumular 100 horas de leitura', meta: 100, metrica: 'horasLeitura', unidade: 'horas' },
+    { nome: 'Maratonista', categoria: 'Hábitos e metas', icone: 'fa-stopwatch', descricao: 'Fazer uma sessão de leitura de mais de 2 horas', meta: 120, metrica: 'maiorSessaoMin', unidade: 'min na maior sessão' },
+    { nome: 'Imersão total', categoria: 'Hábitos e metas', icone: 'fa-water', descricao: 'Fazer uma sessão de leitura de mais de 3 horas', meta: 180, metrica: 'maiorSessaoMin', unidade: 'min na maior sessão' },
+    { nome: 'Dia de cem páginas', categoria: 'Hábitos e metas', icone: 'fa-bolt', descricao: 'Ler 100 páginas num mesmo dia', meta: 100, metrica: 'maiorDiaPaginas', unidade: 'páginas no melhor dia' },
+    { nome: 'Dia de duzentas páginas', categoria: 'Hábitos e metas', icone: 'fa-meteor', descricao: 'Ler 200 páginas num mesmo dia', meta: 200, metrica: 'maiorDiaPaginas', unidade: 'páginas no melhor dia' },
+    { nome: 'Explorador de locais', categoria: 'Hábitos e metas', icone: 'fa-map-pin', descricao: 'Registrar sessões em 5 locais diferentes', meta: 5, metrica: 'locais', unidade: 'locais' },
+    { nome: 'Meta de livros cumprida', categoria: 'Hábitos e metas', icone: 'fa-bullseye', descricao: 'Atingir a meta anual de livros', meta: 1, metrica: 'metaLivrosBatida', unidade: 'meta batida' },
+    { nome: 'Meta de páginas cumprida', categoria: 'Hábitos e metas', icone: 'fa-file-alt', descricao: 'Atingir a meta anual de páginas', meta: 1, metrica: 'metaPaginasBatida', unidade: 'meta batida' }
+  ];
 
-    const livros = await todos('livros');
-    let livrosFinalizados = 0, totalPaginasLidas = 0, temFavorito = false, maiorPaginas = 0, classicos = 0;
-    const generosSet = {}, idiomasSet = {}, nacionalidadesSet = {};
-    let livrosComMais1000 = 0, livrosComMais500 = 0, livrosComMais400 = 0, livrosComMais300 = 0;
+  // Métricas de progresso das conquistas, a partir dos dados reais do
+  // usuário logado (RLS dono_* em todas as tabelas). Livros finalizados
+  // usam a contagem colapsada por ciclo/obra; diversidade considera os
+  // livros finalizados (e, p/ idioma original/século, a catalogação).
+  async function _metricasConquistas() {
+    const [livros, sessoes, obras, edicoes, leituras, anotacoes, vinculos] = await Promise.all([
+      todos('livros'),
+      todos('sessoes', 'data,tempo,local,hora_inicio,paginas_lidas'),
+      todos('obras', 'livro_origem_id,titulo_original,ano_primeira_publicacao,idioma_original').catch(() => []),
+      todos('edicoes', 'livro_id,isbn,url_capa,imagem_capa').catch(() => []),
+      todos('leituras', 'ciclo_numero,status').catch(() => []),
+      todos('anotacoes', 'id').catch(() => []),
+      _vinculosColecoes()
+    ]);
+    const ciclos = await _ciclosPorLivro();
+    const concluidos = _concluidosColapsados(livros, ciclos);
+    const anoAtual = new Date().getFullYear();
+    const finalizadosAno = concluidos.filter((c) => !c.dataTermino || c.dataTermino.getFullYear() === anoAtual).length;
+    const porAno = {};
+    concluidos.forEach((c) => {
+      if (c.dataTermino) porAno[c.dataTermino.getFullYear()] = (porAno[c.dataTermino.getFullYear()] || 0) + 1;
+    });
 
+    const finalizadosRaw = livros.filter((l) => l.status === 'Finalizado');
+    const idsFinalizados = new Set(finalizadosRaw.map((l) => l.id));
+    const norm = (v) => (v || '').toString().trim().toLowerCase();
+    const generos = new Set(), subgeneros = new Set(), idiomas = new Set(),
+      nacionalidades = new Set(), autores = new Set();
+    finalizadosRaw.forEach((l) => {
+      if (norm(l.genero)) generos.add(norm(l.genero));
+      if (norm(l.subgenero)) subgeneros.add(norm(l.subgenero));
+      if (norm(l.idioma)) idiomas.add(norm(l.idioma));
+      if (norm(l.nacionalidade_autor)) nacionalidades.add(norm(l.nacionalidade_autor));
+      if (norm(l.autor)) autores.add(norm(l.autor));
+    });
+    const idiomasOriginais = new Set(), seculos = new Set();
+    const obraPorLivro = {};
+    (obras || []).forEach((o) => { if (o.livro_origem_id) obraPorLivro[o.livro_origem_id] = o; });
+    finalizadosRaw.forEach((l) => {
+      const o = obraPorLivro[l.id];
+      if (!o) return;
+      if (norm(o.idioma_original)) idiomasOriginais.add(norm(o.idioma_original));
+      const anoPub = Number(o.ano_primeira_publicacao) || 0;
+      if (anoPub !== 0) seculos.add(anoPub > 0 ? Math.ceil(anoPub / 100) : -Math.ceil(Math.abs(anoPub) / 100));
+    });
+
+    let totalPaginasLidas = 0;
     livros.forEach((l) => {
-      const status = l.status;
       const pagLidas = Number(l.paginas_lidas) || 0;
       const numPag = Number(l.numero_paginas) || 0;
-      const genero = (l.genero || '').toString().trim();
-      const idioma = (l.idioma || '').toString().trim().toLowerCase();
-      const nacionalidade = (l.nacionalidade_autor || '').toString().trim().toLowerCase();
-      const classico = !!l.classico;
-
-      if (classico) classicos++;
-      if (genero) generosSet[genero.toLowerCase()] = true;
-      if (idioma) idiomasSet[idioma] = true;
-      if (nacionalidade) nacionalidadesSet[nacionalidade] = true;
-      if (l.favorito) temFavorito = true;
-
-      if (status === 'Finalizado') {
-        totalPaginasLidas += Math.max(pagLidas, numPag);
-        if (numPag > 1000) livrosComMais1000++;
-        if (numPag > 500) livrosComMais500++;
-        if (numPag > 400) livrosComMais400++;
-        if (numPag > 300) livrosComMais300++;
-      } else {
-        totalPaginasLidas += pagLidas;
-      }
-      maiorPaginas = Math.max(maiorPaginas, numPag);
+      totalPaginasLidas += l.status === 'Finalizado' ? Math.max(pagLidas, numPag) : pagLidas;
     });
 
-    const sessoesData = await todos('sessoes', 'tempo,local,hora_inicio');
-    let minutosTotal = 0, maxTempoSessao = 0; const locaisSet = {}; let sessoesNoturnas = 0;
-    sessoesData.forEach((s) => {
-      const tempo = Number(s.tempo) || 0; minutosTotal += tempo;
-      if (tempo > maxTempoSessao) maxTempoSessao = tempo;
-      const local = (s.local || '').toString().trim(); if (local) locaisSet[local] = true;
-      if (s.hora_inicio) {
-        const minutos = _paraMinutosDoDia(s.hora_inicio);
-        if (minutos >= 22 * 60 || minutos < 5 * 60) sessoesNoturnas++;
+    const diasSet = new Set(), diasFimSemanaSet = new Set(), locaisSet = new Set();
+    const paginasPorDia = {}, diasPorMes = {};
+    let minutosTotal = 0, maiorSessaoMin = 0, sessoesNoturnas = 0, sessoesMadrugadaCedo = 0;
+    (sessoes || []).forEach((s) => {
+      const tempo = Number(s.tempo) || 0;
+      minutosTotal += tempo;
+      if (tempo > maiorSessaoMin) maiorSessaoMin = tempo;
+      if (norm(s.local)) locaisSet.add(norm(s.local));
+      const minInicio = _paraMinutosDoDia(s.hora_inicio);
+      if (s.hora_inicio && (minInicio >= 22 * 60 || minInicio < 5 * 60)) sessoesNoturnas++;
+      if (s.hora_inicio && minInicio < 7 * 60) sessoesMadrugadaCedo++;
+      const d = s.data ? parseDataLocal(s.data) : null;
+      if (d && !isNaN(d.getTime())) {
+        const chaveDia = formatDataLocal(d);
+        diasSet.add(chaveDia);
+        if (d.getDay() === 0 || d.getDay() === 6) diasFimSemanaSet.add(chaveDia);
+        paginasPorDia[chaveDia] = (paginasPorDia[chaveDia] || 0) + (Number(s.paginas_lidas) || 0);
+        const chaveMes = chaveDia.slice(0, 7);
+        if (!diasPorMes[chaveMes]) diasPorMes[chaveMes] = new Set();
+        diasPorMes[chaveMes].add(chaveDia);
       }
     });
+    const diasOrdenados = Array.from(diasSet).sort();
+    let retornosAposPausa = 0;
+    for (let i = 1; i < diasOrdenados.length; i++) {
+      const diff = (parseDataLocal(diasOrdenados[i]) - parseDataLocal(diasOrdenados[i - 1])) / 86400000;
+      if (diff >= 14) retornosAposPausa++;
+    }
+    const seq = await _calcularSequenciaDias();
 
-    const seqConquistas = await _calcularSequenciaDias();
-    const maiorSequenciaGlobal = seqConquistas.maior;
+    const colecoes = _estatisticasColecoes(livros, vinculos);
+    const seriesCompletas = colecoes.filter((c) =>
+      c.totalInformado > 0 && c.registrados >= c.totalInformado && c.lidos >= c.totalInformado).length;
+    const obrasVolumesCompletas = _progressoObras(livros)
+      .filter((o) => o.total > 1 && o.registrados >= o.total && o.finalizados >= o.total).length;
+    const releiturasConcluidas = (leituras || [])
+      .filter((le) => (Number(le.ciclo_numero) || 1) >= 2 && le.status === 'Finalizado').length;
 
-    const { count: totalAnotacoes } = await sb.from('anotacoes').select('*', { count: 'exact', head: true });
+    const edicaoPorLivro = {};
+    (edicoes || []).forEach((e) => { if (e.livro_id && !edicaoPorLivro[e.livro_id]) edicaoPorLivro[e.livro_id] = e; });
+    let fichasCompletas = 0, comCapa = 0, comIsbn = 0;
+    livros.forEach((l) => {
+      const o = obraPorLivro[l.id] || {};
+      const e = edicaoPorLivro[l.id] || {};
+      const capa = l.url_capa || l.imagem_capa || e.url_capa || e.imagem_capa;
+      const isbn = l.isbn || e.isbn;
+      if (capa) comCapa++;
+      if (isbn) comIsbn++;
+      if (o.titulo_original && o.ano_primeira_publicacao && o.idioma_original
+        && isbn && capa && norm(l.genero)) fichasCompletas++;
+    });
+    const totalLivros = livros.length;
 
-    const anoAtual = new Date().getFullYear();
-    const { data: metaRow } = await sb.from('metas').select('meta_livros,meta_paginas').eq('ano', anoAtual).maybeSingle();
+    const { data: metaRow } = await sb.from('metas')
+      .select('meta_livros,meta_paginas').eq('ano', anoAtual).maybeSingle();
     const metaLivros = metaRow ? Number(metaRow.meta_livros) || 0 : 0;
     const metaPaginas = metaRow ? Number(metaRow.meta_paginas) || 0 : 0;
+    const paginasAno = await _paginasLidasNoAno(anoAtual);
 
-    const ciclosConq = await _ciclosPorLivro();
-    livrosFinalizados = _contarConcluidos(livros, null, null, ciclosConq);
-    const livrosFinalizadosAno = _contarConcluidos(livros, anoAtual, null, ciclosConq);
-    const paginasLidasAno = await _paginasLidasNoAno(anoAtual);
+    return {
+      livrosFinalizados: concluidos.length,
+      livrosMelhorAno: Math.max(0, ...Object.values(porAno)),
+      livrosCadastrados: totalLivros,
+      totalPaginasLidas,
+      maiorSequencia: seq.maior,
+      diasComLeitura: diasSet.size,
+      diasMelhorMes: Math.max(0, ...Object.values(diasPorMes).map((s) => s.size)),
+      retornosAposPausa,
+      diasFimDeSemana: diasFimSemanaSet.size,
+      sessoesMadrugadaCedo, sessoesNoturnas,
+      generos: generos.size, subgeneros: subgeneros.size, idiomas: idiomas.size,
+      idiomasOriginais: idiomasOriginais.size, nacionalidades: nacionalidades.size,
+      seculos: seculos.size, autores: autores.size,
+      livrosComMais1000: finalizadosRaw.filter((l) => (Number(l.numero_paginas) || 0) > 1000).length,
+      livrosComMais500: finalizadosRaw.filter((l) => (Number(l.numero_paginas) || 0) > 500).length,
+      livrosComMais400: finalizadosRaw.filter((l) => (Number(l.numero_paginas) || 0) > 400).length,
+      livrosComMais300: finalizadosRaw.filter((l) => (Number(l.numero_paginas) || 0) > 300).length,
+      classicos: finalizadosRaw.filter((l) => !!l.classico).length,
+      seriesCompletas, obrasVolumesCompletas, releiturasConcluidas,
+      fichasCompletas,
+      pctComCapa: totalLivros ? Math.floor((comCapa / totalLivros) * 100) : 0,
+      pctComIsbn: totalLivros ? Math.floor((comIsbn / totalLivros) * 100) : 0,
+      favoritos: livros.filter((l) => !!l.favorito).length,
+      anotacoes: (anotacoes || []).length,
+      sessoes: (sessoes || []).length,
+      horasLeitura: Math.floor(minutosTotal / 60),
+      maiorSessaoMin,
+      maiorDiaPaginas: Math.max(0, ...Object.values(paginasPorDia)),
+      locais: locaisSet.size,
+      metaLivrosBatida: metaLivros > 0 && finalizadosAno >= metaLivros ? 1 : 0,
+      metaPaginasBatida: metaPaginas > 0 && paginasAno >= metaPaginas ? 1 : 0
+    };
+  }
 
-    const conquistasPossiveis = [
-      { nome: 'Primeiro livro', descricao: 'Finalizar o primeiro livro', condicao: livrosFinalizados >= 1 },
-      { nome: 'Leitor iniciante', descricao: 'Finalizar 5 livros', condicao: livrosFinalizados >= 5 },
-      { nome: 'Leitor dedicado', descricao: 'Finalizar 10 livros', condicao: livrosFinalizados >= 10 },
-      { nome: 'Devorador de livros', descricao: 'Finalizar 20 livros', condicao: livrosFinalizados >= 20 },
-      { nome: 'Página 1000', descricao: 'Ler 1.000 páginas', condicao: totalPaginasLidas >= 1000 },
-      { nome: 'Página 5000', descricao: 'Ler 5.000 páginas', condicao: totalPaginasLidas >= 5000 },
-      { nome: 'Maratona de 7 dias', descricao: 'Ler por 7 dias consecutivos', condicao: maiorSequenciaGlobal >= 7 },
-      { nome: 'Maratona de 30 dias', descricao: 'Ler por 30 dias consecutivos', condicao: maiorSequenciaGlobal >= 30 },
-      { nome: 'Livro gigante', descricao: 'Finalizar um livro com mais de 500 páginas', condicao: maiorPaginas >= 500 },
-      { nome: 'Favorito', descricao: 'Marcar um livro como favorito', condicao: temFavorito },
-      { nome: 'Leitor global', descricao: 'Ler livros em 3 idiomas diferentes', condicao: Object.keys(idiomasSet).length >= 3 },
-      { nome: 'Leitor noturno', descricao: 'Ler durante a noite (após as 22h ou antes das 5h)', condicao: sessoesNoturnas >= 1 },
-      { nome: 'Colecionador de clássicos', descricao: 'Ler 3 livros clássicos', condicao: classicos >= 3 },
-      { nome: 'Diversidade literária', descricao: 'Ler 5 gêneros diferentes', condicao: Object.keys(generosSet).length >= 5 },
-      { nome: 'Anotador', descricao: 'Fazer 10 anotações', condicao: (totalAnotacoes || 0) >= 10 },
-      { nome: 'Viajante literário', descricao: 'Ler autores de 3 nacionalidades diferentes', condicao: Object.keys(nacionalidadesSet).length >= 3 },
-      { nome: 'Leitor constante', descricao: 'Acumular 100 horas de leitura', condicao: minutosTotal >= 6000 },
-      { nome: 'Maratonista', descricao: 'Fazer uma sessão de leitura de mais de 2 horas', condicao: maxTempoSessao >= 120 },
-      { nome: 'Meta de livros cumprida', descricao: 'Atingir a meta anual de livros', condicao: metaLivros > 0 && livrosFinalizadosAno >= metaLivros },
-      { nome: 'Meta de páginas cumprida', descricao: 'Atingir a meta anual de páginas', condicao: metaPaginas > 0 && paginasLidasAno >= metaPaginas },
-      { nome: 'Explorador de locais', descricao: 'Registrar sessões em 5 locais diferentes', condicao: Object.keys(locaisSet).length >= 5 },
-      { nome: 'Cidadão do mundo', descricao: 'Ler autores de 15 nacionalidades diferentes', condicao: Object.keys(nacionalidadesSet).length >= 15 },
-      { nome: 'Página 10000', descricao: 'Ler 10.000 páginas', condicao: totalPaginasLidas >= 10000 },
-      { nome: 'Página 15000', descricao: 'Ler 15.000 páginas', condicao: totalPaginasLidas >= 15000 },
-      { nome: 'Página 20000', descricao: 'Ler 20.000 páginas', condicao: totalPaginasLidas >= 20000 },
-      { nome: 'Livro gigante plus', descricao: 'Ter um livro com mais de 1.000 páginas', condicao: livrosComMais1000 >= 1 },
-      { nome: 'Cinco livros grandes', descricao: 'Ter 5 livros com mais de 500 páginas', condicao: livrosComMais500 >= 5 },
-      { nome: 'Sete livros médios', descricao: 'Ter 7 livros com mais de 400 páginas', condicao: livrosComMais400 >= 7 },
-      { nome: 'Dez livros compactos', descricao: 'Ter 10 livros com mais de 300 páginas', condicao: livrosComMais300 >= 10 },
-      { nome: 'Sequência de 100 dias', descricao: 'Ler por 100 dias consecutivos', condicao: maiorSequenciaGlobal >= 100 },
-      { nome: 'Colecionador de clássicos avançado', descricao: 'Ler 25 livros clássicos', condicao: classicos >= 25 }
-    ];
+  // Catálogo com progresso + estado de cada conquista. Conquistas antigas
+  // fora do catálogo (ex.: de versões anteriores) continuam aparecendo
+  // como conquistadas, sem progresso.
+  async function _catalogoConquistasComProgresso() {
+    const [obtidas, metricas] = await Promise.all([
+      todos('conquistas', 'nome,descricao,data_conquistada'),
+      _metricasConquistas()
+    ]);
+    const obtidasPorNome = {};
+    (obtidas || []).forEach((c) => { obtidasPorNome[c.nome] = c; });
+    const catalogo = CATALOGO_CONQUISTAS.map((c) => {
+      const progresso = Math.max(0, Number(metricas[c.metrica]) || 0);
+      const registro = obtidasPorNome[c.nome];
+      return {
+        nome: c.nome, descricao: c.descricao, categoria: c.categoria, icone: c.icone,
+        meta: c.meta, progresso: Math.min(progresso, c.meta), progressoReal: progresso,
+        unidade: c.unidade, obtida: !!registro,
+        dataConquistada: registro ? registro.data_conquistada : null,
+        percentual: c.meta > 0 ? Math.min(100, Math.round((progresso / c.meta) * 100)) : 0
+      };
+    });
+    const nomesCatalogo = new Set(CATALOGO_CONQUISTAS.map((c) => c.nome));
+    (obtidas || []).forEach((c) => {
+      if (nomesCatalogo.has(c.nome)) return;
+      catalogo.push({
+        nome: c.nome, descricao: c.descricao || '', categoria: 'Outras conquistas',
+        icone: 'fa-trophy', meta: 1, progresso: 1, progressoReal: 1, unidade: '',
+        obtida: true, dataConquistada: c.data_conquistada, percentual: 100
+      });
+    });
+    return catalogo;
+  }
 
+  // Verifica e grava conquistas recém-merecidas. Devolve só as NOVAS
+  // (para o aviso); a gravação no banco garante aviso único, mesmo
+  // trocando de aparelho. origem: 'acao' | 'abertura' | 'manual'.
+  async function verificarConquistas(origem) {
+    const catalogo = await _catalogoConquistasComProgresso();
     const novas = [];
-    for (const c of conquistasPossiveis) {
-      if (!conquistasExistentes[c.nome] && c.condicao) {
-        const { error: eIns } = await sb.from('conquistas').insert({ nome: c.nome, descricao: c.descricao, data_conquistada: new Date().toISOString() });
-        if (!eIns) novas.push(c);
+    for (const c of catalogo) {
+      if (c.obtida || c.progressoReal < c.meta) continue;
+      const { error } = await sb.from('conquistas').insert({
+        nome: c.nome, descricao: c.descricao, data_conquistada: new Date().toISOString()
+      });
+      if (!error) {
+        novas.push({ nome: c.nome, descricao: c.descricao, icone: c.icone, categoria: c.categoria });
       }
+    }
+    if (novas.length > 0 && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('conquistas:novas', {
+        detail: { novas, origem: origem || 'acao' }
+      }));
     }
     return novas;
   }
+
   async function listarConquistas() {
-    const { data, error } = await sb.from('conquistas').select('*').order('data_conquistada', { ascending: false });
-    if (error) throw new Error(error.message);
-    return (data || []).map((c) => ({ ID: c.id, Nome: c.nome, 'Descrição': c.descricao || '', DataConquistada: c.data_conquistada || '' }));
+    const catalogo = await _catalogoConquistasComProgresso();
+    return catalogo.map((c) => ({
+      ID: c.nome, Nome: c.nome, 'Descrição': c.descricao,
+      DataConquistada: c.dataConquistada || '', Categoria: c.categoria,
+      Icone: c.icone, Meta: c.meta, Progresso: c.progresso,
+      ProgressoReal: c.progressoReal, Unidade: c.unidade,
+      Obtida: c.obtida, Percentual: c.percentual
+    }));
   }
 
   // ========== TIMELINE / CALENDÁRIO / LOCAIS ==========
@@ -2815,7 +3283,7 @@ const API = (() => {
       case 'stats': return obterEstatisticas(dados.ano);
       case 'saveGoal': return salvarMeta(dados.meta);
       case 'getGoals': return obterMetas();
-      case 'checkAchievements': return verificarConquistas();
+      case 'checkAchievements': return verificarConquistas(dados.origem || 'manual');
       case 'listAchievements': return listarConquistas();
       case 'addNote': return adicionarAnotacao(dados.anotacao);
       case 'listNotes': return listarAnotacoes(dados.livroID || null);
@@ -2868,6 +3336,7 @@ const API = (() => {
       case 'heatmapRecente': return obterHeatmapRecente(dados.dias);
       case 'heatmapAno': return obterHeatmapAno(dados.ano);
       case 'insightsAvancados': return obterInsightsAvancados();
+      case 'percepcoes': return obterPercepcoes();
       case 'timelineAtividades': return obterTimelineAtividades(dados.antesDe, dados.limite, dados.livroID);
       case 'buscarPalavra': return buscarPalavra(dados.palavra);
       case 'bingoEstado': return bingoObterEstado();
@@ -2897,6 +3366,22 @@ const API = (() => {
     }
   }
 
+  let _verificandoConquistas = false;
+  let _verificacaoConquistasPendente = false;
+  function _agendarVerificacaoConquistas() {
+    if (_verificandoConquistas) { _verificacaoConquistasPendente = true; return; }
+    _verificandoConquistas = true;
+    verificarConquistas('acao')
+      .catch((e) => console.warn('Verificação de conquistas falhou:', e))
+      .finally(() => {
+        _verificandoConquistas = false;
+        if (_verificacaoConquistasPendente) {
+          _verificacaoConquistasPendente = false;
+          _agendarVerificacaoConquistas();
+        }
+      });
+  }
+
   async function enviar(dados) {
     const acao = dados && dados.acao;
     const cacheavel = ACOES_CACHEAVEIS.has(acao);
@@ -2914,6 +3399,22 @@ const API = (() => {
       promise.catch(() => cache.delete(chave));
     } else {
       promise.then(() => { cache.clear(); _timelineEventosCache.clear(); }).catch(() => {});
+      // Aviso de conquista: depois de qualquer ação que pode fechar uma
+      // conquista, verifica em segundo plano (sem atrasar o salvamento) e
+      // dispara 'conquistas:novas' se algo foi concluído. Uma verificação
+      // por vez; se outra ação chegar no meio, roda de novo ao terminar.
+      const ACOES_QUE_PODEM_CONQUISTAR = new Set([
+        'addBook', 'updateBook', 'addSession', 'updateSession', 'addNote',
+        'saveGoal', 'transicaoLeitura', 'adicionarLeitura', 'atualizarProgressoLeitura',
+        'adicionarEdicao', 'atualizarEdicao', 'adicionarExemplar', 'atualizarExemplar',
+        'adicionarColecaoLivro', 'atualizarColecaoLivro', 'moveToLibrary', 'bingoConcluir'
+      ]);
+      if (ACOES_QUE_PODEM_CONQUISTAR.has(acao)) {
+        promise.then((resultado) => {
+          if (resultado && resultado.erro) return;
+          _agendarVerificacaoConquistas();
+        }).catch(() => {});
+      }
     }
     return promise;
   }

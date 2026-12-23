@@ -1095,7 +1095,9 @@
     <div class="card mb-4 shadow-sm">
       <div class="card-header fw-bold"><i class="fas fa-lightbulb text-warning me-2"></i>Percepções</div>
       <div class="card-body" id="insights-container">
-        <ul class="list-group list-group-flush" id="insights-list"></ul>
+        <div class="percepcoes-grade" id="insights-list">
+          <p class="text-muted mb-0">Lendo seus dados para montar as percepções…</p>
+        </div>
       </div>
     </div>
 
@@ -1224,9 +1226,9 @@
         </div>
         <div class="card-body">
           <!-- Mensagens textuais -->
-          <ul class="list-group list-group-flush mb-4" id="insights-avancados-list">
-            <li class="list-group-item text-muted">Carregando insights personalizados...</li>
-          </ul>
+          <div class="percepcoes-grade mb-4" id="insights-avancados-list">
+            <p class="text-muted mb-0">Carregando insights personalizados...</p>
+          </div>
 
           <!-- Abas: antes tudo (4 gráficos + 7 tabelas) ficava empilhado num
                scroll só; agora cada recorte de dados fica na sua aba -->
@@ -1502,7 +1504,14 @@
             <button class="btn btn-sm btn-outline-primary" id="verificar-conquistas-btn">Verificar novas</button>
           </div>
           <div class="card-body">
-            <div class="row g-3" id="conquistas-grid">
+            <div id="conquistas-resumo"></div>
+            <div id="conquistas-proximas"></div>
+            <div class="conquistas-filtros" role="group" aria-label="Filtrar conquistas">
+              <button type="button" class="btn btn-sm btn-primary conquistas-filtro active" data-filtro="todas">Todas</button>
+              <button type="button" class="btn btn-sm btn-outline-primary conquistas-filtro" data-filtro="conquistadas">Conquistadas</button>
+              <button type="button" class="btn btn-sm btn-outline-primary conquistas-filtro" data-filtro="progresso">Em progresso</button>
+            </div>
+            <div id="conquistas-grid">
               <!-- Carregado dinamicamente -->
             </div>
           </div>
@@ -2392,6 +2401,7 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="js/mapa.js"></script> 
   <script src="js/metas.js"></script>
+  <script src="js/conquistas.js"></script>
   <script src="js/bingo.js"></script>
   <script src="js/jornada.js"></script>
   <script src="js/anotacoes.js"></script>

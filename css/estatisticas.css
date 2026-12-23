@@ -145,3 +145,57 @@
   background-color: var(--bg-card);
   z-index: 1;
 }
+
+/* ===== PERCEPÇÕES em cartões ===== */
+.percepcoes-grade {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.75rem;
+}
+@media (min-width: 576px) {
+  .percepcoes-grade { grid-template-columns: repeat(2, 1fr); }
+}
+@media (min-width: 1200px) {
+  .percepcoes-grade { grid-template-columns: repeat(3, 1fr); }
+}
+.percepcao-cartao {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  background: var(--bg-secondary);
+}
+.percepcao-topo { display: flex; align-items: center; gap: 0.55rem; }
+.percepcao-icone {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--primary);
+  background: var(--primary-light);
+}
+.percepcao-titulo {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+.percepcao-valor {
+  font-size: 1.55rem;
+  font-weight: 800;
+  line-height: 1.15;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.percepcao-texto {
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+.percepcao-acao { align-self: flex-start; min-height: 44px; margin-top: auto; }

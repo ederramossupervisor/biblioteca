@@ -155,7 +155,7 @@ const Estatisticas = (() => {
     atualizarTitulosComAno(anoSelecionado);
 
     preencherResumo(dados);
-    criarInsights(dados.insights);
+    carregarPercepcoes(dados.insights);
 
     // Prepara containers e cria gráficos
     setTimeout(() => {
@@ -541,19 +541,57 @@ const Estatisticas = (() => {
     if (el) el.textContent = value;
   }
 
-  function criarInsights(lista) {
-    const ul = document.getElementById('insights-list');
-    if (!ul) return;
-    ul.innerHTML = '';
-    if (lista && lista.length) {
-      lista.forEach(texto => {
-        const li = document.createElement('li');
-        li.className = 'list-group-item';
-        li.innerHTML = `<i class="fas fa-check-circle text-success me-2"></i>${Util.escapeHTML(texto)}`;
-        ul.appendChild(li);
+  // Percepções em cartões: número grande, contexto e ação tocável.
+  // Vêm da ação 'percepcoes' do API (dados reais); se ela falhar, cai
+  // nos insights textuais antigos do resumo do ano.
+  async function carregarPercepcoes(insightsAntigos) {
+    try {
+      const cartoes = await API.enviar({ acao: 'percepcoes' });
+      if (Array.isArray(cartoes) && cartoes.length > 0) {
+        renderizarPercepcoes(cartoes);
+        return;
+      }
+      throw new Error('Sem percepções');
+    } catch (e) {
+      console.warn('Percepções não carregadas, usando insights do ano:', e);
+      criarInsights(insightsAntigos);
+    }
+  }
+
+  function renderizarPercepcoes(cartoes) {
+    const cont = document.getElementById('insights-list');
+    if (!cont) return;
+    cont.innerHTML = cartoes.map((c, i) => `
+      <article class="percepcao-cartao">
+        <div class="percepcao-topo">
+          <span class="percepcao-icone"><i class="fas ${Util.escapeHTML(c.icone || 'fa-lightbulb')}"></i></span>
+          <span class="percepcao-titulo">${Util.escapeHTML(c.titulo || '')}</span>
+        </div>
+        <div class="percepcao-valor">${Util.escapeHTML(c.valor || '')}</div>
+        <p class="percepcao-texto">${Util.escapeHTML(c.texto || '')}</p>
+        ${c.acao ? `<button type="button" class="btn btn-sm btn-outline-primary percepcao-acao" data-pagina="${Util.escapeHTML(c.acao.pagina)}">${Util.escapeHTML(c.acao.rotulo)} <i class="fas fa-arrow-right ms-1"></i></button>` : ''}
+      </article>`).join('');
+    cont.querySelectorAll('.percepcao-acao').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (typeof activatePageGlobal === 'function') activatePageGlobal(btn.dataset.pagina);
       });
+    });
+  }
+
+  function criarInsights(lista) {
+    const cont = document.getElementById('insights-list');
+    if (!cont) return;
+    if (lista && lista.length) {
+      cont.innerHTML = lista.map(texto => `
+        <article class="percepcao-cartao">
+          <div class="percepcao-topo">
+            <span class="percepcao-icone"><i class="fas fa-lightbulb"></i></span>
+            <span class="percepcao-titulo">Percepção</span>
+          </div>
+          <p class="percepcao-texto">${Util.escapeHTML(texto)}</p>
+        </article>`).join('');
     } else {
-      ul.innerHTML = '<li class="list-group-item text-muted">Nenhum insight disponível.</li>';
+      cont.innerHTML = '<p class="text-muted mb-0">Registre sessões de leitura para desbloquear percepções sobre o seu ritmo.</p>';
     }
   }
 
@@ -576,16 +614,17 @@ const Estatisticas = (() => {
   // ----- Mensagens textuais personalizadas -----
   const ul = document.getElementById('insights-avancados-list');
   if (ul) {
-    ul.innerHTML = '';
     if (dados.mensagens && dados.mensagens.length) {
-      dados.mensagens.forEach(texto => {
-        const li = document.createElement('li');
-        li.className = 'list-group-item';
-        li.innerHTML = `<i class="fas fa-lightbulb text-warning me-2"></i>${Util.escapeHTML(texto)}`;
-        ul.appendChild(li);
-      });
+      ul.innerHTML = dados.mensagens.map(texto => `
+        <article class="percepcao-cartao">
+          <div class="percepcao-topo">
+            <span class="percepcao-icone"><i class="fas fa-brain"></i></span>
+            <span class="percepcao-titulo">Hábito de leitura</span>
+          </div>
+          <p class="percepcao-texto">${Util.escapeHTML(texto)}</p>
+        </article>`).join('');
     } else {
-      ul.innerHTML = '<li class="list-group-item text-muted">Registre mais sessões (com Humor, Clima e Local) para desbloquear insights personalizados.</li>';
+      ul.innerHTML = '<p class="text-muted mb-0">Registre mais sessões (com Humor, Clima e Local) para desbloquear insights personalizados.</p>';
     }
   }
 
