@@ -1101,99 +1101,70 @@
       </div>
     </div>
 
-    <!-- GRÁFICOS PRINCIPAIS (5 gráficos + mapa de calor, 2 por linha) -->
-<div class="row g-3">
-  <!-- Linha 1 -->
+    <!-- GRÁFICOS PRINCIPAIS (visuais próprios em CSS/SVG, sem canvas) -->
+<div class="row g-3 estatisticas-graficos">
+  <div class="col-12">
+    <div class="card mb-1 viz-card" id="card-obras-colecoes" style="display:none;">
+      <div class="card-header viz-cabecalho"><span class="viz-icone"><i class="fas fa-layer-group"></i></span><span class="viz-titulos"><strong>Obras em volumes e coleções</strong><small>Progresso de cada obra, série e coleção</small></span></div>
+      <div class="card-body" id="obras-colecoes-container"></div>
+    </div>
+  </div>
   <div class="col-md-6">
-          <div class="card mb-4" id="card-obras-colecoes" style="display:none;">
-        <div class="card-header fw-bold"><i class="fas fa-layer-group me-2"></i>Obras em volumes e coleções</div>
-        <div class="card-body" id="obras-colecoes-container"></div>
-      </div>
+    <div class="card shadow-sm viz-card h-100">
+      <div class="card-header viz-cabecalho"><span class="viz-icone"><i class="fas fa-book"></i></span><span class="viz-titulos"><strong>Livros finalizados por mês <span id="titulo-ano-finalizados-mes"></span></strong><small id="sub-finalizados-mes">Ritmo de conclusões ao longo do ano</small></span></div>
+      <div class="card-body"><div class="viz" id="viz-finalizados-mes" role="img" aria-label="Gráfico de livros finalizados por mês"></div></div>
+    </div>
+  </div>
+  <div class="col-md-6">
+    <div class="card shadow-sm viz-card h-100">
+      <div class="card-header viz-cabecalho"><span class="viz-icone"><i class="fas fa-file-alt"></i></span><span class="viz-titulos"><strong>Páginas lidas</strong><small id="sub-paginas-dia">Últimos 30 dias, dia a dia</small></span></div>
+      <div class="card-body"><div class="viz" id="viz-paginas-dia" role="img" aria-label="Gráfico de páginas lidas nos últimos 30 dias"></div></div>
+    </div>
+  </div>
+  <div class="col-md-6">
+    <div class="card shadow-sm viz-card h-100">
+      <div class="card-header viz-cabecalho"><span class="viz-icone"><i class="fas fa-layer-group"></i></span><span class="viz-titulos"><strong>Distribuição por gênero <span id="titulo-ano-generos"></span></strong><small id="sub-generos">Livros finalizados no ano</small></span></div>
+      <div class="card-body"><div class="viz" id="viz-generos" role="img" aria-label="Distribuição de livros finalizados por gênero"></div></div>
+    </div>
+  </div>
+  <div class="col-md-6">
+    <div class="card shadow-sm viz-card h-100">
+      <div class="card-header viz-cabecalho"><span class="viz-icone"><i class="fas fa-tags"></i></span><span class="viz-titulos"><strong>Distribuição por subgênero <span id="titulo-ano-subgeneros"></span></strong><small id="sub-subgeneros">Livros finalizados no ano</small></span></div>
+      <div class="card-body"><div class="viz" id="viz-subgeneros" role="img" aria-label="Distribuição de livros finalizados por subgênero"></div></div>
+    </div>
+  </div>
+  <div class="col-md-6">
+    <div class="card shadow-sm viz-card h-100">
+      <div class="card-header viz-cabecalho"><span class="viz-icone"><i class="fas fa-calendar-week"></i></span><span class="viz-titulos"><strong>Tempo por dia da semana <span id="titulo-ano-dia-semana"></span></strong><small id="sub-dia-semana">Minutos de leitura acumulados no ano</small></span></div>
+      <div class="card-body"><div class="viz" id="viz-dia-semana" role="img" aria-label="Tempo de leitura por dia da semana"></div></div>
+    </div>
+  </div>
+  <div class="col-md-6">
+    <div class="card shadow-sm viz-card h-100">
+      <div class="card-header viz-cabecalho"><span class="viz-icone"><i class="fas fa-gauge-high"></i></span><span class="viz-titulos"><strong>Evolução da velocidade <span id="titulo-ano-velocidade"></span></strong><small id="sub-velocidade-mensal">Páginas por hora, mês a mês</small></span></div>
+      <div class="card-body"><div class="viz" id="viz-velocidade-mensal" role="img" aria-label="Evolução mensal da velocidade de leitura"></div></div>
+    </div>
+  </div>
 
-<div class="card shadow-sm">
-      <div class="card-header fw-bold"><i class="fas fa-book me-2"></i>Livros finalizados por mês <span id="titulo-ano-finalizados-mes"></span></div>
-      <div class="card-body">
-        <canvas id="grafico-finalizados-mes" height="200"></canvas>
-      </div>
+  <div class="col-md-6">
+    <div class="card shadow-sm viz-card h-100">
+      <div class="card-header viz-cabecalho"><span class="viz-icone"><i class="fas fa-feather-pointed"></i></span><span class="viz-titulos"><strong>Top autores</strong><small>Quem você mais finalizou no ano</small></span></div>
+      <div class="card-body"><div class="viz" id="top-autores"></div></div>
     </div>
   </div>
   <div class="col-md-6">
-    <div class="card shadow-sm">
-      <div class="card-header fw-bold"><i class="fas fa-file-alt me-2"></i>Páginas lidas (últimos 30 dias)</div>
-      <div class="card-body">
-        <canvas id="grafico-paginas-dia" height="200"></canvas>
-      </div>
-    </div>
-  </div>
-
-  <!-- Linha 2 -->
-  <div class="col-md-6">
-    <div class="card shadow-sm">
-      <div class="card-header fw-bold"><i class="fas fa-layer-group me-2"></i>Distribuição por gênero <span id="titulo-ano-generos"></span></div>
-      <div class="card-body">
-        <canvas id="grafico-generos" height="200"></canvas>
-      </div>
-    </div>
-  </div>
-  <div class="col-md-6">
-    <div class="card shadow-sm">
-      <div class="card-header fw-bold"><i class="fas fa-tags me-2"></i>Distribuição por subgênero <span id="titulo-ano-subgeneros"></span></div>
-      <div class="card-body">
-        <canvas id="grafico-subgeneros" height="200"></canvas>
-        <p id="subgeneros-vazio" class="text-muted small text-center my-4" style="display:none;">Nenhum livro finalizado neste ano tem subgênero preenchido.</p>
-      </div>
+    <div class="card shadow-sm viz-card h-100">
+      <div class="card-header viz-cabecalho"><span class="viz-icone"><i class="fas fa-building"></i></span><span class="viz-titulos"><strong>Top editoras</strong><small>Editoras dos livros finalizados no ano</small></span></div>
+      <div class="card-body"><div class="viz" id="top-editoras"></div></div>
     </div>
   </div>
   <div class="col-12">
-    <div class="card shadow-sm">
-      <div class="card-header fw-bold"><i class="fas fa-calendar-week me-2"></i>Tempo de leitura por dia da semana <span id="titulo-ano-dia-semana"></span></div>
-      <div class="card-body">
-        <canvas id="grafico-dia-semana" height="200"></canvas>
-      </div>
+    <div class="card shadow-sm viz-card">
+      <div class="card-header viz-cabecalho"><span class="viz-icone"><i class="fas fa-ranking-star"></i></span><span class="viz-titulos"><strong>Top 5 dias de leitura <span id="titulo-ano-top-dias"></span></strong><small>Os dias com mais páginas no ano</small></span></div>
+      <div class="card-body"><div class="viz" id="top-dias-leitura"></div></div>
     </div>
   </div>
-
-  <!-- Linha 3 (Evolução da Velocidade) -->
-  <div class="col-12">
-    <div class="card shadow-sm h-100">
-      <div class="card-header fw-bold"><i class="fas fa-gauge-high me-2"></i>Evolução da Velocidade (páginas/hora) <span id="titulo-ano-velocidade"></span></div>
-      <div class="card-body">
-        <canvas id="grafico-velocidade-mensal" height="200"></canvas>
-      </div>
-    </div>
-  </div>
-
-    <!-- Top Autores e Editoras (2 colunas, lado a lado) -->
-    <div class="row g-3 mt-3">
-      <div class="col-md-6">
-        <div class="card shadow-sm">
-          <div class="card-header fw-bold"><i class="fas fa-feather-pointed me-2"></i>Top Autores</div>
-          <div class="card-body">
-            <ul class="list-group" id="top-autores"></ul>
-          </div>
-        </div>
-      </div>
-      <div class="col-md-6">
-        <div class="card shadow-sm">
-          <div class="card-header fw-bold"><i class="fas fa-building me-2"></i>Top Editoras</div>
-          <div class="card-body">
-            <ul class="list-group" id="top-editoras"></ul>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Top 5 Dias de Leitura (linha inteira) -->
-    <div class="row g-3 mt-1">
-      <div class="col-12">
-        <div class="card shadow-sm">
-          <div class="card-header fw-bold"><i class="fas fa-ranking-star me-2"></i>Top 5 Dias de Leitura <span id="titulo-ano-top-dias"></span></div>
-          <div class="card-body">
-            <ul class="list-group" id="top-dias-leitura"></ul>
-          </div>
-        </div>
-      </div>
-    </div>
+</div>
 
     <!-- Calendário de Leitura (linha inteira) -->
     <div class="col-12 mt-4">
@@ -1230,124 +1201,84 @@
             <p class="text-muted mb-0">Carregando insights personalizados...</p>
           </div>
 
-          <!-- Abas: antes tudo (4 gráficos + 7 tabelas) ficava empilhado num
-               scroll só; agora cada recorte de dados fica na sua aba -->
-          <ul class="nav nav-tabs mb-3" id="tabs-insights-avancados" role="tablist">
+          <!-- Abas por recorte de hábito -->
+          <ul class="nav viz-abas mb-3" id="tabs-insights-avancados" role="tablist">
             <li class="nav-item" role="presentation">
-              <button class="nav-link active" id="tab-btn-velocidade" data-bs-toggle="tab" data-bs-target="#tab-velocidade" type="button" role="tab">Velocidade</button>
+              <button class="nav-link active" id="tab-btn-velocidade" data-bs-toggle="tab" data-bs-target="#tab-velocidade" type="button" role="tab"><i class="fas fa-gauge-high me-1"></i>Velocidade</button>
             </li>
             <li class="nav-item" role="presentation">
-              <button class="nav-link" id="tab-btn-humor-clima" data-bs-toggle="tab" data-bs-target="#tab-humor-clima" type="button" role="tab">Humor &amp; Clima</button>
+              <button class="nav-link" id="tab-btn-humor-clima" data-bs-toggle="tab" data-bs-target="#tab-humor-clima" type="button" role="tab"><i class="fas fa-cloud-sun me-1"></i>Humor &amp; Clima</button>
             </li>
             <li class="nav-item" role="presentation">
-              <button class="nav-link" id="tab-btn-locais-generos" data-bs-toggle="tab" data-bs-target="#tab-locais-generos" type="button" role="tab">Locais &amp; Gêneros</button>
+              <button class="nav-link" id="tab-btn-locais-generos" data-bs-toggle="tab" data-bs-target="#tab-locais-generos" type="button" role="tab"><i class="fas fa-location-dot me-1"></i>Locais &amp; Gêneros</button>
             </li>
             <li class="nav-item" role="presentation">
-              <button class="nav-link" id="tab-btn-anotacoes" data-bs-toggle="tab" data-bs-target="#tab-anotacoes" type="button" role="tab">Anotações</button>
+              <button class="nav-link" id="tab-btn-anotacoes" data-bs-toggle="tab" data-bs-target="#tab-anotacoes" type="button" role="tab"><i class="fas fa-pen-fancy me-1"></i>Anotações</button>
             </li>
           </ul>
 
           <div class="tab-content" id="conteudo-insights-avancados">
-            <!-- Aba: Velocidade -->
             <div class="tab-pane fade show active" id="tab-velocidade" role="tabpanel">
-              <div class="row g-3">
-                <div class="col-md-6">
-                  <h6 class="small text-muted">Velocidade por Gênero</h6>
-                  <canvas id="grafico-velocidade-genero" height="150"></canvas>
-                </div>
-                <div class="col-md-6">
-                  <h6 class="small text-muted">Velocidade por Período</h6>
-                  <canvas id="grafico-velocidade-periodo" height="150"></canvas>
-                </div>
-                <div class="col-md-6">
-                  <h6 class="small text-muted">Velocidade por Humor</h6>
-                  <canvas id="grafico-velocidade-humor" height="150"></canvas>
-                </div>
-                <div class="col-md-6">
-                  <h6 class="small text-muted">Velocidade por Duração</h6>
-                  <canvas id="grafico-velocidade-duracao" height="150"></canvas>
-                </div>
+              <div class="viz-paineis">
+                <section class="viz-painel">
+                  <header><h6><i class="fas fa-layer-group"></i>Velocidade por gênero</h6><p>Páginas por hora em cada gênero (2+ sessões)</p></header>
+                  <div class="viz" id="viz-velocidade-genero"></div>
+                </section>
+                <section class="viz-painel">
+                  <header><h6><i class="fas fa-clock"></i>Velocidade por período</h6><p>Páginas por hora conforme a hora da sessão</p></header>
+                  <div class="viz" id="viz-velocidade-periodo"></div>
+                </section>
+                <section class="viz-painel">
+                  <header><h6><i class="fas fa-face-smile"></i>Velocidade por humor</h6><p>Páginas por hora conforme o humor registrado</p></header>
+                  <div class="viz" id="viz-velocidade-humor"></div>
+                </section>
+                <section class="viz-painel">
+                  <header><h6><i class="fas fa-hourglass-half"></i>Velocidade por duração</h6><p>Sessões curtas rendem mais ou menos?</p></header>
+                  <div class="viz" id="viz-velocidade-duracao"></div>
+                </section>
               </div>
             </div>
 
-            <!-- Aba: Humor & Clima -->
             <div class="tab-pane fade" id="tab-humor-clima" role="tabpanel">
-              <div class="row g-3">
-                <div class="col-md-6">
-                  <h6 class="small text-muted"><i class="fas fa-cloud-sun me-2"></i> Distribuição por Clima</h6>
-                  <div style="max-height: 260px; overflow-y: auto;">
-                    <table class="table table-sm table-striped mb-0" id="tabela-clima">
-                      <thead><tr><th>Clima</th><th>Sessões</th><th>Duração</th></tr></thead>
-                      <tbody></tbody>
-                    </table>
-                  </div>
-                </div>
-                <div class="col-md-6">
-                  <h6 class="small text-muted"><i class="fas fa-masks-theater me-2"></i> Nota Média por Humor</h6>
-                  <div style="max-height: 260px; overflow-y: auto;">
-                    <table class="table table-sm table-striped mb-0" id="tabela-nota-humor">
-                      <thead><tr><th>Humor</th><th>Nota</th><th>Sessões</th></tr></thead>
-                      <tbody></tbody>
-                    </table>
-                  </div>
-                </div>
+              <div class="viz-paineis">
+                <section class="viz-painel">
+                  <header><h6><i class="fas fa-cloud-sun"></i>Leitura por clima</h6><p>Sessões, páginas e duração média em cada clima</p></header>
+                  <div class="viz" id="viz-clima"></div>
+                </section>
+                <section class="viz-painel">
+                  <header><h6><i class="fas fa-masks-theater"></i>Nota média por humor</h6><p>Como você avalia os livros lidos em cada humor</p></header>
+                  <div class="viz" id="viz-nota-humor"></div>
+                </section>
               </div>
             </div>
 
-            <!-- Aba: Locais & Gêneros -->
             <div class="tab-pane fade" id="tab-locais-generos" role="tabpanel">
-              <div class="row g-3">
-                <div class="col-md-6">
-                  <h6 class="small text-muted"><i class="fas fa-location-dot me-2"></i> Velocidade por Local</h6>
-                  <div style="max-height: 260px; overflow-y: auto;">
-                    <table class="table table-sm table-striped mb-0" id="tabela-local-velocidade">
-                      <thead><tr><th>Local</th><th>Velocidade</th><th>Duração</th></tr></thead>
-                      <tbody></tbody>
-                    </table>
-                  </div>
-                </div>
-                <div class="col-md-6">
-                  <h6 class="small text-muted"><i class="fas fa-ban me-2"></i> Taxa de Abandono por Gênero</h6>
-                  <div style="max-height: 260px; overflow-y: auto;">
-                    <table class="table table-sm table-striped mb-0" id="tabela-abandono-genero">
-                      <thead><tr><th>Gênero</th><th>Finaliz.</th><th>Aband.</th><th>%</th></tr></thead>
-                      <tbody></tbody>
-                    </table>
-                  </div>
-                </div>
-                <div class="col-md-6">
-                  <h6 class="small text-muted"><i class="fas fa-star me-2"></i> Nota Média por Gênero</h6>
-                  <div style="max-height: 260px; overflow-y: auto;">
-                    <table class="table table-sm table-striped mb-0" id="tabela-nota-genero">
-                      <thead><tr><th>Gênero</th><th>Nota</th><th>Livros</th></tr></thead>
-                      <tbody></tbody>
-                    </table>
-                  </div>
-                </div>
-                <div class="col-md-6">
-                  <h6 class="small text-muted"><i class="fas fa-calendar-days me-2"></i> Dias Médios por Gênero</h6>
-                  <div style="max-height: 260px; overflow-y: auto;">
-                    <table class="table table-sm table-striped mb-0" id="tabela-dias-genero">
-                      <thead><tr><th>Gênero</th><th>Dias</th><th>Livros</th></tr></thead>
-                      <tbody></tbody>
-                    </table>
-                  </div>
-                </div>
+              <div class="viz-paineis">
+                <section class="viz-painel">
+                  <header><h6><i class="fas fa-location-dot"></i>Velocidade por local</h6><p>Onde sua leitura rende mais páginas por hora</p></header>
+                  <div class="viz" id="viz-local-velocidade"></div>
+                </section>
+                <section class="viz-painel">
+                  <header><h6><i class="fas fa-ban"></i>Abandono por gênero</h6><p>Finalizados × abandonados em cada gênero</p></header>
+                  <div class="viz" id="viz-abandono-genero"></div>
+                </section>
+                <section class="viz-painel">
+                  <header><h6><i class="fas fa-star"></i>Nota média por gênero</h6><p>Suas avaliações médias (escala de 0 a 5)</p></header>
+                  <div class="viz" id="viz-nota-genero"></div>
+                </section>
+                <section class="viz-painel">
+                  <header><h6><i class="fas fa-calendar-days"></i>Dias médios por gênero</h6><p>Tempo médio do início ao fim — menor é mais rápido</p></header>
+                  <div class="viz" id="viz-dias-genero"></div>
+                </section>
               </div>
             </div>
 
-            <!-- Aba: Anotações -->
             <div class="tab-pane fade" id="tab-anotacoes" role="tabpanel">
-              <div class="row g-3">
-                <div class="col-md-6">
-                  <h6 class="small text-muted"><i class="fas fa-pen-fancy me-2"></i> Densidade de Anotações</h6>
-                  <div style="max-height: 260px; overflow-y: auto;">
-                    <table class="table table-sm table-striped mb-0" id="tabela-densidade-anotacoes">
-                      <thead><tr><th>Gênero</th><th>Anot./100 pág</th></tr></thead>
-                      <tbody></tbody>
-                    </table>
-                  </div>
-                </div>
+              <div class="viz-paineis viz-paineis--um">
+                <section class="viz-painel">
+                  <header><h6><i class="fas fa-pen-fancy"></i>Densidade de anotações</h6><p>Anotações a cada 100 páginas lidas, por gênero</p></header>
+                  <div class="viz" id="viz-densidade-anotacoes"></div>
+                </section>
               </div>
             </div>
           </div>
@@ -1407,7 +1338,6 @@
       </div>
     </div>
   </div>
-</div>
    <!-- ==================== FIM DA PÁGINA ESTATÍSTICAS ==================== -->
 </div>
 

@@ -1,50 +1,141 @@
 const Estatisticas = (() => {
-  const graficos = {};
-  let anoSelecionado = new Date().getFullYear();
+  /* ==================== VISUAIS (CSS/SVG próprios) ====================
+     Os gráficos de Estatísticas não usam mais canvas: cada um vira um
+     visual em HTML/CSS/SVG com rótulo, valor e percentual sempre visíveis
+     no celular — barras horizontais, colunas, rosca, tendência e rankings.
+     A mesma categoria recebe sempre a mesma cor, em todos os gráficos. */
+  const PALETA = ['#5C6B5A', '#B07D4F', '#8B4A3D', '#4F6D8B', '#7A6AA0', '#4E8577',
+    '#A05C7A', '#8A8B4F', '#5B7FA6', '#B05C4F', '#6B8B5C', '#96705A'];
+  function corCategoria(nome) {
+    const texto = String(nome || '').toLowerCase();
+    let hash = 0;
+    for (let i = 0; i < texto.length; i++) hash = (hash * 31 + texto.charCodeAt(i)) >>> 0;
+    return PALETA[hash % PALETA.length];
+  }
+  function fmtNum(n, casas = 0) {
+    const v = Number(n) || 0;
+    return v.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas });
+  }
+  function fmtPct(parte, total) {
+    if (!total) return '0%';
+    const pct = (parte / total) * 100;
+    return (pct < 10 && pct > 0 ? fmtNum(pct, 1) : fmtNum(Math.round(pct))) + '%';
+  }
+  function esc(v) { return Util.escapeHTML(String(v ?? '')); }
+  function vizVazio(icone, texto) {
+    return `<div class="viz-vazio"><i class="fas ${icone}"></i><p>${esc(texto)}</p></div>`;
+  }
+  function setSub(id, texto) { const el = document.getElementById(id); if (el) el.textContent = texto; }
 
-  // Cores dos gráficos conforme o tema ativo (claro/escuro) — o Chart.js não
-  // acompanha as variáveis CSS sozinho, então lemos a classe 'dark-mode' do
-  // body e ajustamos os defaults antes de criar/recriar os gráficos.
-  function temaEscuro() {
-    return document.body.classList.contains('dark-mode');
-  }
-  function corTextoGrafico() {
-    return temaEscuro() ? '#EDE7DA' : '#2B2721';
-  }
-  function corGradeGrafico() {
-    return temaEscuro() ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)';
-  }
-  function aplicarTemaGraficos() {
-    Chart.defaults.color = corTextoGrafico();
-    Chart.defaults.borderColor = corGradeGrafico();
+  const ICONES_HUMOR = {
+    'Feliz': 'fa-face-smile', 'Neutro': 'fa-face-meh', 'Triste': 'fa-face-sad-tear',
+    'Cansado': 'fa-face-tired', 'Empolgado': 'fa-face-grin-stars', 'Relaxado': 'fa-spa',
+    'Reflexivo': 'fa-brain', 'Irritado': 'fa-face-angry', 'Emocionado': 'fa-heart',
+    'Confiante': 'fa-face-grin-wide', 'Ansioso': 'fa-face-flushed', 'Entediado': 'fa-face-meh-blank'
+  };
+  const ICONES_CLIMA = {
+    'Calor': 'fa-sun', 'Frio': 'fa-temperature-low', 'Chuvoso': 'fa-cloud-rain',
+    'Muito calor': 'fa-temperature-high', 'Muito frio': 'fa-snowflake',
+    'Ameno': 'fa-cloud-sun', 'Tempestade': 'fa-bolt'
+  };
+  const ICONES_PERIODO = {
+    'Manhã': 'fa-sun', 'Tarde': 'fa-cloud-sun', 'Noite': 'fa-moon', 'Madrugada': 'fa-star'
+  };
+
+  /* Barras horizontais proporcionais: rótulo + valor em cima, trilho embaixo.
+     itens: [{ rotulo, valor, exibicao, detalhe?, icone?, cor? }] já ordenados. */
+  function barrasHtml(itens, opcoes = {}) {
+    const max = Math.max(0, ...itens.map(i => Number(i.valor) || 0));
+    if (!itens.length || max <= 0) return vizVazio(opcoes.iconeVazio || 'fa-chart-bar', opcoes.textoVazio || 'Sem dados suficientes ainda.');
+    return `<div class="viz-barras">` + itens.map((item, idx) => {
+      const pct = Math.max(2, ((Number(item.valor) || 0) / max) * 100);
+      const cor = item.cor || corCategoria(item.rotulo);
+      const posicao = opcoes.ranking ? `<span class="viz-posicao${idx < 3 ? ' viz-posicao--topo' : ''}">${idx + 1}º</span>` : '';
+      const icone = item.icone ? `<span class="viz-chip-icone" style="--viz-cor:${cor}"><i class="fas ${item.icone}"></i></span>` : '';
+      return `<div class="viz-barra" title="${esc(item.rotulo)}: ${esc(item.exibicao)}${item.detalhe ? ' · ' + esc(item.detalhe) : ''}">
+        <div class="viz-barra-topo">${posicao}${icone}<span class="viz-rotulo">${esc(item.rotulo)}</span>
+          <span class="viz-valor">${esc(item.exibicao)}</span></div>
+        <div class="viz-trilho"><div class="viz-preenchimento" style="width:${pct.toFixed(1)}%;background:${cor}"></div></div>
+        ${item.detalhe ? `<div class="viz-detalhe">${esc(item.detalhe)}</div>` : ''}
+      </div>`;
+    }).join('') + `</div>`;
   }
 
-  // Lê uma cor direto das variáveis CSS (variables.css) em vez de hardcoded,
-  // pra os gráficos acompanharem o tema (claro/escuro/futuras mudanças de cor).
-  function corCSS(varName) {
-    return getComputedStyle(document.documentElement).getPropertyValue(varName).trim() || '#5C6B5A';
-  }
-  function corCSSrgba(varName, alpha) {
-    const hex = corCSS(varName).replace('#', '');
-    const bigint = parseInt(hex, 16);
-    if (isNaN(bigint)) return `rgba(92,107,90,${alpha})`;
-    const r = (bigint >> 16) & 255, g = (bigint >> 8) & 255, b = bigint & 255;
-    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  /* Colunas verticais (meses, dias da semana): valor em cima, rótulo embaixo,
+     maior coluna em destaque. */
+  function colunasHtml(labels, valores, opcoes = {}) {
+    const max = Math.max(0, ...valores.map(v => Number(v) || 0));
+    if (!labels.length || max <= 0) return vizVazio(opcoes.iconeVazio || 'fa-chart-column', opcoes.textoVazio || 'Sem dados suficientes ainda.');
+    const idxMax = valores.indexOf(max);
+    const formatar = opcoes.formatar || (v => fmtNum(v));
+    return `<div class="viz-colunas" style="--viz-n:${labels.length}">` + labels.map((rotulo, i) => {
+      const v = Number(valores[i]) || 0;
+      const altura = v > 0 ? Math.max(4, (v / max) * 100) : 0;
+      const curto = String(rotulo).replace(/\/\d{2}$/, '');
+      return `<div class="viz-coluna${i === idxMax ? ' viz-coluna--destaque' : ''}" title="${esc(rotulo)}: ${esc(formatar(v))}">
+        <span class="viz-coluna-valor">${v > 0 ? esc(formatar(v)) : ''}</span>
+        <div class="viz-coluna-trilho"><div class="viz-coluna-preenchimento" style="height:${altura.toFixed(1)}%"></div></div>
+        <span class="viz-coluna-rotulo">${esc(opcoes.rotuloCurto ? opcoes.rotuloCurto(rotulo) : curto)}</span>
+      </div>`;
+    }).join('') + `</div>` + (opcoes.rodape ? `<p class="viz-rodape">${esc(opcoes.rodape)}</p>` : '');
   }
 
-  // Paleta de cores gerada dinamicamente pro gráfico de gêneros — antes era um
-  // array fixo de 6 cores, então a partir do 7º gênero cadastrado duas fatias
-  // do doughnut ficavam com a cor idêntica. Usando o ângulo áureo, qualquer
-  // quantidade de gêneros recebe tons bem distribuídos e nunca repetidos.
-  function gerarPaletaGeneros(n) {
-    const sat = 32;
-    const luz = temaEscuro() ? 58 : 42;
-    const cores = [];
-    for (let i = 0; i < n; i++) {
-      const matiz = (i * 137.508) % 360;
-      cores.push(`hsl(${matiz.toFixed(0)}, ${sat}%, ${luz}%)`);
-    }
-    return cores;
+  /* Tendência em SVG (área + linha + pontos de pico/último) com resumo. */
+  function tendenciaHtml(labels, valores, opcoes = {}) {
+    const nums = valores.map(v => Number(v) || 0);
+    const max = Math.max(0, ...nums);
+    if (!labels.length || max <= 0) return vizVazio(opcoes.iconeVazio || 'fa-chart-line', opcoes.textoVazio || 'Sem dados suficientes ainda.');
+    const L = 320, A = 120, padX = 8, padTopo = 14, padBase = 8;
+    const passoX = nums.length > 1 ? (L - padX * 2) / (nums.length - 1) : 0;
+    const y = v => padTopo + (1 - v / max) * (A - padTopo - padBase);
+    const pontos = nums.map((v, i) => [padX + i * passoX, y(v)]);
+    const linha = pontos.map((pt, i) => (i ? 'L' : 'M') + pt[0].toFixed(1) + ',' + pt[1].toFixed(1)).join(' ');
+    const area = linha + ` L${(L - padX).toFixed(1)},${A - padBase} L${padX},${A - padBase} Z`;
+    const idxMax = nums.indexOf(max);
+    const formatar = opcoes.formatar || (v => fmtNum(v));
+    const marcos = [...new Set([0, Math.floor((labels.length - 1) / 2), labels.length - 1])];
+    return `<div class="viz-tendencia">
+      <svg viewBox="0 0 ${L} ${A}" preserveAspectRatio="none" aria-hidden="true">
+        <path class="viz-area" d="${area}"></path>
+        <path class="viz-linha" d="${linha}"></path>
+        <circle class="viz-ponto viz-ponto--pico" cx="${pontos[idxMax][0].toFixed(1)}" cy="${pontos[idxMax][1].toFixed(1)}" r="4"></circle>
+        <circle class="viz-ponto" cx="${pontos[pontos.length - 1][0].toFixed(1)}" cy="${pontos[pontos.length - 1][1].toFixed(1)}" r="3.5"></circle>
+      </svg>
+      <div class="viz-eixo">${marcos.map(i => `<span>${esc(String(labels[i]).replace(/\/\d{2}$/, ''))}</span>`).join('')}</div>
+      <div class="viz-resumo">
+        <span><strong>${esc(formatar(max))}</strong><small>pico · ${esc(labels[idxMax])}</small></span>
+        ${opcoes.resumo || ''}
+      </div>
+    </div>`;
+  }
+
+  /* Rosca com total no centro + legenda ranqueada com % (gêneros). */
+  function roscaHtml(itens, opcoes = {}) {
+    const total = itens.reduce((soma, i) => soma + (Number(i.valor) || 0), 0);
+    if (!itens.length || total <= 0) return vizVazio(opcoes.iconeVazio || 'fa-chart-pie', opcoes.textoVazio || 'Sem dados suficientes ainda.');
+    const ordenados = itens.slice().sort((a, b) => b.valor - a.valor);
+    const R = 52, C = 2 * Math.PI * R;
+    let acumulado = 0;
+    const fatias = ordenados.map(item => {
+      const fracao = (Number(item.valor) || 0) / total;
+      const traco = Math.max(0, fracao * C - 2);
+      const html = `<circle cx="70" cy="70" r="${R}" fill="none" stroke="${item.cor || corCategoria(item.rotulo)}"
+        stroke-width="20" stroke-dasharray="${traco.toFixed(1)} ${(C - traco).toFixed(1)}"
+        stroke-dashoffset="${(-acumulado * C).toFixed(1)}" transform="rotate(-90 70 70)"><title>${esc(item.rotulo)}: ${fmtNum(item.valor)} (${fmtPct(item.valor, total)})</title></circle>`;
+      acumulado += fracao;
+      return html;
+    }).join('');
+    const legenda = ordenados.map(item => `
+      <li><span class="viz-ponto-cor" style="background:${item.cor || corCategoria(item.rotulo)}"></span>
+        <span class="viz-legenda-rotulo">${esc(item.rotulo)}</span>
+        <strong>${fmtNum(item.valor)}</strong><small>${fmtPct(item.valor, total)}</small></li>`).join('');
+    return `<div class="viz-rosca">
+      <div class="viz-rosca-grafico">
+        <svg viewBox="0 0 140 140" role="img" aria-label="Total: ${fmtNum(total)} ${esc(opcoes.unidade || '')}">${fatias}</svg>
+        <div class="viz-rosca-centro"><strong>${fmtNum(total)}</strong><small>${esc(opcoes.unidade || 'livros')}</small></div>
+      </div>
+      <ul class="viz-legenda">${legenda}</ul>
+    </div>`;
   }
 
   // Cards de resumo que mostram skeleton enquanto os dados não chegam —
@@ -157,18 +248,14 @@ const Estatisticas = (() => {
     preencherResumo(dados);
     carregarPercepcoes(dados.insights);
 
-    // Prepara containers e cria gráficos
+    // Visuais principais (CSS/SVG, sem canvas)
     setTimeout(() => {
-      aplicarTemaGraficos();
-      prepararContainers();
-      try { criarGraficoFinalizadosMes(dados.finalizadosPorMes); } catch(e) { console.warn(e); }
-      try { criarGraficoPaginasDia(dados.paginasPorDia); } catch(e) { console.warn(e); }
-      try { criarGraficoGeneros(dados.generos); } catch(e) { console.warn(e); }
-      try { criarGraficoSubgeneros(dados.subgeneros); } catch(e) { console.warn(e); }
-      try { criarGraficoDiaSemana(dados.tempoPorDiaSemana); } catch(e) { console.warn(e); }
-      if (dados.velocidadeMensal) {
-        try { criarGraficoVelocidadeMensal(dados.velocidadeMensal); } catch(e) { console.warn(e); }
-      }
+      try { renderizarFinalizadosMes(dados.finalizadosPorMes); } catch(e) { console.warn(e); }
+      try { renderizarPaginasDia(dados.paginasPorDia); } catch(e) { console.warn(e); }
+      try { renderizarGeneros(dados.generos); } catch(e) { console.warn(e); }
+      try { renderizarSubgeneros(dados.subgeneros); } catch(e) { console.warn(e); }
+      try { renderizarDiaSemana(dados.tempoPorDiaSemana); } catch(e) { console.warn(e); }
+      try { renderizarVelocidadeMensal(dados.velocidadeMensal); } catch(e) { console.warn(e); }
 
       // Inicializa o Calendário de Leitura — mantido no mês/ano corrente,
       // independente do ano escolhido no seletor de Estatísticas (o
@@ -253,37 +340,7 @@ const Estatisticas = (() => {
     return livrosColecao.map(v => `<div class="text-center" style="width:56px">${v.urlCapa ? `<img src="${v.urlCapa}" alt="Capa de ${Util.escapeHTML(v.titulo)}" class="img-fluid rounded shadow-sm" loading="lazy">` : '<i class="fas fa-book fa-2x text-muted"></i>'}<div class="small text-muted">${v.numero ? 'nº ' + v.numero : ''}${v.papel && v.papel !== 'principal' ? '<br>' + Util.escapeHTML(v.papel) : ''}<br>${Util.escapeHTML(v.status || '')}</div></div>`).join('');
   }
 
-  function prepararContainers() {
-    document.querySelectorAll('#page-estatisticas .card-body').forEach(cardBody => {
-      if (cardBody.querySelector('canvas')) {
-        cardBody.style.minHeight = '350px';
-        cardBody.style.padding = '1rem';
-      }
-    });
-
-    const ids = [
-      'grafico-finalizados-mes',
-      'grafico-paginas-dia',
-      'grafico-generos',
-      'grafico-subgeneros',
-      'grafico-dia-semana',
-      'grafico-velocidade-mensal'
-    ];
-    ids.forEach(id => {
-      const canvas = document.getElementById(id);
-      if (canvas) {
-        const parentWidth = canvas.parentElement.clientWidth || 400;
-        canvas.setAttribute('width', parentWidth);
-        canvas.setAttribute('height', '250');
-        canvas.style.width = '100%';
-        canvas.style.height = '250px';
-      }
-    });
-  }
-
-  // Atualiza o "(ano)" nos cabeçalhos dos cards/gráficos escopados por ano —
-  // chamado toda vez que os dados de um novo ano chegam, pra manter os
-  // títulos sincronizados com o que está sendo exibido.
+  // Atualiza o "(ano)" nos cabeçalhos dos visuais escopados por ano.
   function atualizarTitulosComAno(ano) {
     const ids = [
       'titulo-ano-finalizados-mes',
@@ -296,235 +353,126 @@ const Estatisticas = (() => {
     ids.forEach(id => setText(id, `(${ano})`));
   }
 
-  function criarGraficoFinalizadosMes(dados) {
-    const canvas = document.getElementById('grafico-finalizados-mes');
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (graficos.finalizadosMes) graficos.finalizadosMes.destroy();
-    graficos.finalizadosMes = new Chart(ctx, {
-      type: 'bar',
-      data: {
-        labels: dados.labels,
-        datasets: [{
-          label: 'Livros finalizados',
-          data: dados.valores,
-          backgroundColor: corCSSrgba('--primary', 0.75),
-          borderRadius: 4
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        scales: {
-          y: { beginAtZero: true, ticks: { stepSize: 1, color: corTextoGrafico() }, grid: { color: corGradeGrafico() } },
-          x: { ticks: { color: corTextoGrafico() }, grid: { color: corGradeGrafico() } }
-        }
-      }
+  function renderizarFinalizadosMes(dados) {
+    const el = document.getElementById('viz-finalizados-mes');
+    if (!el || !dados) return;
+    const total = dados.valores.reduce((a, b) => a + (Number(b) || 0), 0);
+    setSub('sub-finalizados-mes', total > 0
+      ? `${fmtNum(total)} ${total === 1 ? 'livro finalizado' : 'livros finalizados'} em ${anoSelecionado}`
+      : `Nenhum livro finalizado em ${anoSelecionado} ainda`);
+    el.innerHTML = colunasHtml(dados.labels, dados.valores, {
+      iconeVazio: 'fa-book', textoVazio: 'Finalize um livro neste ano para ver o ritmo mês a mês.'
     });
   }
 
-  function criarGraficoPaginasDia(dados) {
-    const canvas = document.getElementById('grafico-paginas-dia');
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (graficos.paginasDia) graficos.paginasDia.destroy();
-    graficos.paginasDia = new Chart(ctx, {
-      type: 'line',
-      data: {
-        labels: dados.labels,
-        datasets: [{
-          label: 'Páginas',
-          data: dados.valores,
-          borderColor: corCSS('--primary'),
-          tension: 0.3,
-          fill: true,
-          backgroundColor: corCSSrgba('--primary', 0.12)
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        scales: {
-          y: { beginAtZero: true, ticks: { color: corTextoGrafico() }, grid: { color: corGradeGrafico() } },
-          x: { ticks: { color: corTextoGrafico() }, grid: { color: corGradeGrafico() } }
-        }
-      }
+  function renderizarPaginasDia(dados) {
+    const el = document.getElementById('viz-paginas-dia');
+    if (!el || !dados) return;
+    const total = dados.valores.reduce((a, b) => a + (Number(b) || 0), 0);
+    const diasComLeitura = dados.valores.filter(v => Number(v) > 0).length;
+    setSub('sub-paginas-dia', total > 0
+      ? `${fmtNum(total)} páginas em ${diasComLeitura} ${diasComLeitura === 1 ? 'dia' : 'dias'} de leitura`
+      : 'Últimos 30 dias, dia a dia');
+    el.innerHTML = tendenciaHtml(dados.labels, dados.valores, {
+      iconeVazio: 'fa-file-alt',
+      textoVazio: 'Registre sessões de leitura para ver suas páginas dos últimos 30 dias.',
+      formatar: v => fmtNum(v) + ' pág.',
+      resumo: `<span><strong>${fmtNum(Math.round(total / 30))} pág.</strong><small>média por dia</small></span>
+               <span><strong>${fmtNum(total)} pág.</strong><small>total em 30 dias</small></span>`
     });
   }
 
-  function criarGraficoGeneros(generos) {
-    const canvas = document.getElementById('grafico-generos');
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (graficos.generos) graficos.generos.destroy();
-    if (!generos || generos.length === 0) return;
-    graficos.generos = new Chart(ctx, {
-      type: 'doughnut',
-      data: {
-        labels: generos.map(g => g.genero),
-        datasets: [{
-          data: generos.map(g => g.count),
-          backgroundColor: gerarPaletaGeneros(generos.length)
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { labels: { color: corTextoGrafico() } } }
-      }
+  function renderizarGeneros(generos) {
+    const el = document.getElementById('viz-generos');
+    if (!el) return;
+    const itens = (generos || []).map(g => ({ rotulo: g.genero, valor: Number(g.count) || 0 }));
+    const total = itens.reduce((a, i) => a + i.valor, 0);
+    setSub('sub-generos', total > 0
+      ? `${fmtNum(total)} livros finalizados em ${itens.length} ${itens.length === 1 ? 'gênero' : 'gêneros'}`
+      : 'Livros finalizados no ano');
+    el.innerHTML = roscaHtml(itens, {
+      unidade: total === 1 ? 'livro' : 'livros', iconeVazio: 'fa-layer-group',
+      textoVazio: 'Nenhum livro finalizado neste ano para distribuir por gênero.'
     });
   }
 
-  function criarGraficoSubgeneros(subgeneros) {
-    const canvas = document.getElementById('grafico-subgeneros');
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (graficos.subgeneros) { graficos.subgeneros.destroy(); graficos.subgeneros = null; }
-    const vazio = document.getElementById('subgeneros-vazio');
-    const temDados = subgeneros && subgeneros.length > 0;
-    canvas.style.display = temDados ? '' : 'none';
-    if (vazio) vazio.style.display = temDados ? 'none' : '';
-    if (!temDados) return;
-    graficos.subgeneros = new Chart(ctx, {
-      type: 'doughnut',
-      data: {
-        labels: subgeneros.map(s => s.subgenero),
-        datasets: [{
-          data: subgeneros.map(s => s.count),
-          backgroundColor: gerarPaletaGeneros(subgeneros.length)
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { labels: { color: corTextoGrafico() } } }
-      }
+  function renderizarSubgeneros(subgeneros) {
+    const el = document.getElementById('viz-subgeneros');
+    if (!el) return;
+    const itens = (subgeneros || []).slice().sort((a, b) => b.count - a.count);
+    const total = itens.reduce((a, i) => a + (Number(i.count) || 0), 0);
+    setSub('sub-subgeneros', total > 0
+      ? `${fmtNum(total)} livros com subgênero em ${itens.length} ${itens.length === 1 ? 'subgênero' : 'subgêneros'}`
+      : 'Livros finalizados no ano');
+    el.innerHTML = barrasHtml(itens.map(i => ({
+      rotulo: i.subgenero, valor: Number(i.count) || 0,
+      exibicao: `${fmtNum(i.count)} · ${fmtPct(i.count, total)}`
+    })), {
+      iconeVazio: 'fa-tags',
+      textoVazio: 'Nenhum livro finalizado neste ano tem subgênero preenchido.'
     });
   }
 
-  function criarGraficoDiaSemana(dados) {
-    const canvas = document.getElementById('grafico-dia-semana');
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (graficos.diaSemana) graficos.diaSemana.destroy();
-    graficos.diaSemana = new Chart(ctx, {
-      type: 'bar',
-      data: {
-        labels: dados.labels,
-        datasets: [{
-          label: 'Minutos',
-          data: dados.valores,
-          backgroundColor: corCSSrgba('--secondary', 0.75),
-          borderRadius: 4
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        scales: {
-          y: { beginAtZero: true, ticks: { color: corTextoGrafico() }, grid: { color: corGradeGrafico() } },
-          x: { ticks: { color: corTextoGrafico() }, grid: { color: corGradeGrafico() } }
-        }
-      }
+  function renderizarDiaSemana(dados) {
+    const el = document.getElementById('viz-dia-semana');
+    if (!el || !dados) return;
+    const totalMin = dados.valores.reduce((a, b) => a + (Number(b) || 0), 0);
+    const idxMax = dados.valores.indexOf(Math.max(...dados.valores));
+    setSub('sub-dia-semana', totalMin > 0
+      ? `${fmtNum(totalMin / 60, 1)} horas no ano · seu dia forte é ${String(dados.labels[idxMax]).toLowerCase()}`
+      : 'Minutos de leitura acumulados no ano');
+    const curtos = { 'Domingo': 'dom', 'Segunda': 'seg', 'Terça': 'ter', 'Quarta': 'qua', 'Quinta': 'qui', 'Sexta': 'sex', 'Sábado': 'sáb' };
+    el.innerHTML = colunasHtml(dados.labels, dados.valores, {
+      iconeVazio: 'fa-calendar-week',
+      textoVazio: 'Registre sessões neste ano para ver em que dias você mais lê.',
+      rotuloCurto: r => curtos[r] || r,
+      formatar: v => v >= 60 ? fmtNum(v / 60, 1) + 'h' : fmtNum(v) + 'min'
     });
   }
 
-  function criarGraficoVelocidadeMensal(dados) {
-    const canvas = document.getElementById('grafico-velocidade-mensal');
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (graficos.velocidadeMensal) graficos.velocidadeMensal.destroy();
-    graficos.velocidadeMensal = new Chart(ctx, {
-      type: 'line',
-      data: {
-        labels: dados.labels,
-        datasets: [{
-          label: 'Páginas/hora',
-          data: dados.valores,
-          borderColor: corCSS('--accent'),
-          backgroundColor: corCSSrgba('--accent', 0.12),
-          tension: 0.3,
-          fill: true,
-          pointRadius: 5,
-          pointHoverRadius: 7
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        scales: {
-          y: {
-            beginAtZero: true,
-            title: { display: true, text: 'Páginas por hora', color: corTextoGrafico() },
-            ticks: { color: corTextoGrafico() },
-            grid: { color: corGradeGrafico() }
-          },
-          x: {
-            ticks: { color: corTextoGrafico() },
-            grid: { color: corGradeGrafico() }
-          }
-        },
-        plugins: {
-          tooltip: {
-            callbacks: {
-              label: function(context) {
-                return context.parsed.y + ' pág/h';
-              }
-            }
-          }
-        }
-      }
+  function renderizarVelocidadeMensal(dados) {
+    const el = document.getElementById('viz-velocidade-mensal');
+    if (!el) return;
+    if (!dados) { el.innerHTML = vizVazio('fa-gauge-high', 'Sem dados de velocidade neste ano.'); return; }
+    const ativos = dados.valores.map((v, i) => ({ v: Number(v) || 0, rotulo: dados.labels[i] })).filter(i => i.v > 0);
+    const media = ativos.length ? Math.round(ativos.reduce((a, i) => a + i.v, 0) / ativos.length) : 0;
+    setSub('sub-velocidade-mensal', media > 0
+      ? `Média de ${fmtNum(media)} páginas por hora nos meses com leitura`
+      : 'Páginas por hora, mês a mês');
+    el.innerHTML = tendenciaHtml(dados.labels, dados.valores, {
+      iconeVazio: 'fa-gauge-high',
+      textoVazio: 'Registre sessões com tempo neste ano para ver sua velocidade mês a mês.',
+      formatar: v => fmtNum(v) + ' pág/h',
+      resumo: `<span><strong>${fmtNum(media)} pág/h</strong><small>média dos meses ativos</small></span>
+               <span><strong>${fmtNum(ativos.length)}</strong><small>${ativos.length === 1 ? 'mês com leitura' : 'meses com leitura'}</small></span>`
     });
   }
 
   function preencherTopAutores(autores) {
-    const ul = document.getElementById('top-autores');
-    if (!ul) return;
-    ul.innerHTML = '';
-    if (autores && autores.length) {
-      autores.forEach(a => {
-        const li = document.createElement('li');
-        li.className = 'list-group-item d-flex justify-content-between align-items-center';
-        li.innerHTML = `${Util.escapeHTML(a.nome)} <span class="badge bg-primary rounded-pill">${a.livros}</span>`;
-        ul.appendChild(li);
-      });
-    } else {
-      ul.innerHTML = '<li class="list-group-item text-muted">Nenhum dado</li>';
-    }
+    const el = document.getElementById('top-autores');
+    if (!el) return;
+    el.innerHTML = barrasHtml((autores || []).map(a => ({
+      rotulo: a.nome, valor: Number(a.livros) || 0,
+      exibicao: `${fmtNum(a.livros)} ${a.livros === 1 ? 'livro' : 'livros'}`
+    })), { ranking: true, iconeVazio: 'fa-feather-pointed', textoVazio: 'Nenhum autor com livro finalizado neste ano.' });
   }
 
   function preencherTopEditoras(editoras) {
-    const ul = document.getElementById('top-editoras');
-    if (!ul) return;
-    ul.innerHTML = '';
-    if (editoras && editoras.length) {
-      editoras.forEach(e => {
-        const li = document.createElement('li');
-        li.className = 'list-group-item d-flex justify-content-between align-items-center';
-        li.innerHTML = `${Util.escapeHTML(e.nome)} <span class="badge bg-secondary rounded-pill">${e.livros}</span>`;
-        ul.appendChild(li);
-      });
-    } else {
-      ul.innerHTML = '<li class="list-group-item text-muted">Nenhum dado</li>';
-    }
+    const el = document.getElementById('top-editoras');
+    if (!el) return;
+    el.innerHTML = barrasHtml((editoras || []).map(e => ({
+      rotulo: e.nome, valor: Number(e.livros) || 0,
+      exibicao: `${fmtNum(e.livros)} ${e.livros === 1 ? 'livro' : 'livros'}`
+    })), { ranking: true, iconeVazio: 'fa-building', textoVazio: 'Nenhuma editora com livro finalizado neste ano.' });
   }
 
   function preencherTopDiasLeitura(dias) {
-    const ul = document.getElementById('top-dias-leitura');
-    if (!ul) return;
-    ul.innerHTML = '';
-    if (dias && dias.length) {
-      const medalhas = ['🥇', '🥈', '🥉'];
-      dias.forEach((dia, idx) => {
-        const li = document.createElement('li');
-        li.className = 'list-group-item d-flex justify-content-between align-items-center';
-        const prefixo = medalhas[idx] ? medalhas[idx] + ' ' : (idx + 1) + 'º ';
-        li.innerHTML = `${prefixo}${Util.escapeHTML(dia.data)} <span class="text-muted small ms-2 me-auto">${Util.escapeHTML(dia.diaSemana)}</span> <span class="badge bg-primary rounded-pill">${dia.paginas} pág.</span>`;
-        ul.appendChild(li);
-      });
-    } else {
-      ul.innerHTML = '<li class="list-group-item text-muted">Nenhum dado</li>';
-    }
+    const el = document.getElementById('top-dias-leitura');
+    if (!el) return;
+    el.innerHTML = barrasHtml((dias || []).map(dia => ({
+      rotulo: dia.data, valor: Number(dia.paginas) || 0,
+      exibicao: `${fmtNum(dia.paginas)} pág.`, detalhe: dia.diaSemana, cor: corCategoria('dia-leitura')
+    })), { ranking: true, iconeVazio: 'fa-ranking-star', textoVazio: 'Nenhum dia de leitura registrado neste ano.' });
   }
 
   function preencherResumo(d) {
@@ -628,148 +576,148 @@ const Estatisticas = (() => {
     }
   }
 
-  // Aplica o tema atual aos gráficos (cores dos eixos, etc.)
-  aplicarTemaGraficos();
-
-  // ----- Gráficos de Velocidade -----
-  criarGraficoBarraSimples('grafico-velocidade-genero', dados.velocidadePorGenero, 'pág/h');
-  criarGraficoBarraSimples('grafico-velocidade-periodo', dados.velocidadePorPeriodo, 'pág/h');
-  criarGraficoBarraSimples('grafico-velocidade-humor', dados.velocidadePorHumor, 'pág/h');
-  criarGraficoBarraSimples('grafico-velocidade-duracao', dados.velocidadePorDuracao, 'pág/h');
-
-  // ----- NOVO: Gráfico de Páginas por Clima -----
-  const canvasClima = document.getElementById('grafico-paginas-clima');
-  if (canvasClima) {
-    // Destroi gráfico anterior se existir
-    if (graficos['paginasClima']) graficos['paginasClima'].destroy();
-
-    // Verifica se há dados de clima com páginas
-    if (dados.distribuicaoClima && dados.distribuicaoClima.length) {
-      // Verifica se o objeto contém a propriedade 'paginas' (adicionada no backend)
-      const temPaginas = dados.distribuicaoClima.some(item => item.paginas !== undefined);
-      if (temPaginas) {
-        const ctx = canvasClima.getContext('2d');
-        graficos['paginasClima'] = new Chart(ctx, {
-          type: 'bar',
-          data: {
-            labels: dados.distribuicaoClima.map(item => item.clima),
-            datasets: [{
-              label: 'Páginas lidas',
-              data: dados.distribuicaoClima.map(item => item.paginas),
-              backgroundColor: corCSSrgba('--primary', 0.7),
-              borderRadius: 4
-            }]
-          },
-          options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-              legend: { display: false },
-              tooltip: {
-                callbacks: {
-                  label: function(context) {
-                    return context.parsed.y + ' páginas';
-                  }
-                }
-              }
-            },
-            scales: {
-              y: {
-                beginAtZero: true,
-                ticks: { color: corTextoGrafico() },
-                grid: { color: corGradeGrafico() }
-              },
-              x: {
-                ticks: { color: corTextoGrafico() },
-                grid: { color: corGradeGrafico() }
-              }
-            }
-          }
-        });
-      } else {
-        // Se o backend ainda não retornou 'paginas', mostra aviso
-        canvasClima.parentElement.innerHTML +=
-          '<p class="text-muted small">Atualize o backend para exibir páginas por clima.</p>';
-      }
-    } else {
-      // Se não houver dados, limpa o canvas e mostra mensagem
-      const ctx = canvasClima.getContext('2d');
-      ctx.clearRect(0, 0, canvasClima.width, canvasClima.height);
-      canvasClima.parentElement.innerHTML +=
-        '<p class="text-muted small">Nenhuma sessão com clima registrado.</p>';
-    }
+  // ----- Velocidade por recorte (gênero, período, humor, duração) -----
+  function renderizarVelocidade(id, lista, icones, textoVazio) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.innerHTML = barrasHtml((lista || []).map(item => ({
+      rotulo: item.chave, valor: Number(item.velocidade) || 0,
+      exibicao: `${fmtNum(item.velocidade, 1)} pág/h`,
+      detalhe: item.sessoes ? `${fmtNum(item.sessoes)} ${item.sessoes === 1 ? 'sessão' : 'sessões'}` : '',
+      icone: icones ? icones[item.chave] : null
+    })), { iconeVazio: 'fa-gauge-high', textoVazio });
   }
+  renderizarVelocidade('viz-velocidade-genero', dados.velocidadePorGenero, null,
+    'Registre ao menos 2 sessões num gênero para comparar velocidades.');
+  renderizarVelocidade('viz-velocidade-periodo', dados.velocidadePorPeriodo, ICONES_PERIODO,
+    'Registre sessões com horário para ver seu período mais rápido.');
+  renderizarVelocidade('viz-velocidade-humor', dados.velocidadePorHumor, ICONES_HUMOR,
+    'Registre o humor em ao menos 2 sessões para ver como ele afeta seu ritmo.');
+  renderizarVelocidade('viz-velocidade-duracao', dados.velocidadePorDuracao, null,
+    'Registre sessões para comparar o rendimento por duração.');
 
-  // ----- Preenchimento das Tabelas -----
-  preencherTabela('tabela-clima', dados.distribuicaoClima, r => [r.clima, r.sessoes, `${r.duracaoMedia} min`]);
-  preencherTabela('tabela-nota-humor', dados.notaMediaPorHumor, r => [r.humor, r.notaMedia, r.sessoes]);
-  preencherTabela('tabela-local-velocidade', dados.velocidadePorLocal, r => [r.local, `${r.velocidade} pág/h`, `${r.duracaoMedia} min`]);
-  preencherTabela('tabela-abandono-genero', dados.taxaAbandonoPorGenero, r => [r.genero, r.finalizados, r.abandonados, `${r.taxaAbandono}%`]);
-  preencherTabela('tabela-nota-genero', dados.notaMediaPorGenero, r => [r.genero, r.notaMedia, r.livros]);
-  preencherTabela('tabela-dias-genero', dados.diasMediosPorGenero, r => [r.genero, `${r.diasMedios} dias`, r.livros]);
-  preencherTabela('tabela-densidade-anotacoes', dados.densidadeAnotacoesPorGenero, r => [r.genero, r.densidade]);
-}
-
-  // Gráfico de barra genérico pra listas no formato [{ chave, velocidade, sessoes }]
-  // vindas do backend — usado pelos 4 recortes de velocidade (gênero, período
-  // do dia, humor, duração da sessão).
-  function criarGraficoBarraSimples(canvasId, lista, sufixoLabel) {
-    const canvas = document.getElementById(canvasId);
-    if (!canvas) return;
-    if (graficos[canvasId]) graficos[canvasId].destroy();
-    if (!lista || lista.length === 0) return;
-    const ctx = canvas.getContext('2d');
-    graficos[canvasId] = new Chart(ctx, {
-      type: 'bar',
-      data: {
-        labels: lista.map(item => item.chave),
-        datasets: [{
-          label: sufixoLabel,
-          data: lista.map(item => item.velocidade),
-          backgroundColor: corCSSrgba('--accent', 0.7),
-          borderRadius: 4
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { display: false },
-          tooltip: {
-            callbacks: {
-              label: function(context) { return context.parsed.y + ' ' + sufixoLabel; }
-            }
-          }
-        },
-        scales: {
-          y: { beginAtZero: true, ticks: { color: corTextoGrafico() }, grid: { color: corGradeGrafico() } },
-          x: { ticks: { color: corTextoGrafico() }, grid: { color: corGradeGrafico() } }
-        }
-      }
-    });
-  }
-
-  // Preenche uma <table> pelo ID com uma lista de objetos, usando
-  // formatarLinha(item) => array de valores (um por coluna).
-  function preencherTabela(tabelaId, lista, formatarLinha) {
-    const tabela = document.getElementById(tabelaId);
-    if (!tabela) return;
-    const tbody = tabela.querySelector('tbody');
-    if (!tbody) return;
-    tbody.innerHTML = '';
-    if (!lista || lista.length === 0) {
-      const colspan = tabela.querySelectorAll('thead th').length || 1;
-      const tr = document.createElement('tr');
-      tr.innerHTML = `<td colspan="${colspan}" class="text-muted text-center">Sem dados suficientes ainda</td>`;
-      tbody.appendChild(tr);
+  // ----- Clima: faixa de distribuição + detalhe por clima -----
+  (function renderizarClima() {
+    const el = document.getElementById('viz-clima');
+    if (!el) return;
+    const lista = dados.distribuicaoClima || [];
+    const totalSessoes = lista.reduce((a, i) => a + (Number(i.sessoes) || 0), 0);
+    if (!lista.length || totalSessoes <= 0) {
+      el.innerHTML = vizVazio('fa-cloud-sun', 'Registre o clima nas sessões para ver em que tempo você mais lê.');
       return;
     }
-    lista.forEach(item => {
-      const tr = document.createElement('tr');
-      tr.innerHTML = formatarLinha(item).map(v => `<td>${Util.escapeHTML(String(v))}</td>`).join('');
-      tbody.appendChild(tr);
-    });
+    const faixa = lista.map(item => {
+      const pct = ((Number(item.sessoes) || 0) / totalSessoes) * 100;
+      return `<span style="width:${pct.toFixed(1)}%;background:${corCategoria(item.clima)}" title="${esc(item.clima)}: ${fmtNum(item.sessoes)} sessões (${fmtPct(item.sessoes, totalSessoes)})"></span>`;
+    }).join('');
+    el.innerHTML = `<div class="viz-faixa" role="img" aria-label="Distribuição das sessões por clima">${faixa}</div>` +
+      barrasHtml(lista.map(item => ({
+        rotulo: item.clima, valor: Number(item.sessoes) || 0,
+        exibicao: `${fmtNum(item.sessoes)} ${item.sessoes === 1 ? 'sessão' : 'sessões'} · ${fmtPct(item.sessoes, totalSessoes)}`,
+        detalhe: [
+          item.paginas !== undefined ? `${fmtNum(item.paginas)} páginas` : null,
+          item.duracaoMedia ? `sessão média de ${fmtNum(item.duracaoMedia)} min` : null
+        ].filter(Boolean).join(' · '),
+        icone: ICONES_CLIMA[item.clima]
+      })), {});
+  })();
+
+  // ----- Nota média (escala 0–5) por humor e por gênero -----
+  function renderizarNotas(id, lista, campoRotulo, campoBase, rotuloBase, icones, textoVazio) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const itens = lista || [];
+    if (!itens.length) { el.innerHTML = vizVazio('fa-star', textoVazio); return; }
+    el.innerHTML = `<div class="viz-barras">` + itens.map(item => {
+      const nota = Math.min(5, Math.max(0, Number(item.notaMedia) || 0));
+      const cor = corCategoria(item[campoRotulo]);
+      const icone = icones && icones[item[campoRotulo]]
+        ? `<span class="viz-chip-icone" style="--viz-cor:${cor}"><i class="fas ${icones[item[campoRotulo]]}"></i></span>` : '';
+      return `<div class="viz-barra" title="${esc(item[campoRotulo])}: nota média ${fmtNum(nota, 1)} de 5">
+        <div class="viz-barra-topo">${icone}<span class="viz-rotulo">${esc(item[campoRotulo])}</span>
+          <span class="viz-valor"><i class="fas fa-star viz-estrela"></i> ${fmtNum(nota, 1)}</span></div>
+        <div class="viz-trilho"><div class="viz-preenchimento" style="width:${(nota / 5 * 100).toFixed(1)}%;background:${cor}"></div></div>
+        <div class="viz-detalhe">${fmtNum(item[campoBase])} ${item[campoBase] === 1 ? rotuloBase[0] : rotuloBase[1]}</div>
+      </div>`;
+    }).join('') + `</div>`;
   }
+  renderizarNotas('viz-nota-humor', dados.notaMediaPorHumor, 'humor', 'sessoes',
+    ['sessão', 'sessões'], ICONES_HUMOR,
+    'Registre o humor nas sessões e avalie os livros para ver essa relação.');
+  renderizarNotas('viz-nota-genero', dados.notaMediaPorGenero, 'genero', 'livros',
+    ['livro avaliado', 'livros avaliados'], null,
+    'Avalie ao menos 2 livros de um gênero para comparar suas notas.');
+
+  // ----- Locais: ranking de velocidade -----
+  (function renderizarLocais() {
+    const el = document.getElementById('viz-local-velocidade');
+    if (!el) return;
+    el.innerHTML = barrasHtml((dados.velocidadePorLocal || []).map(item => ({
+      rotulo: item.local, valor: Number(item.velocidade) || 0,
+      exibicao: `${fmtNum(item.velocidade, 1)} pág/h`,
+      detalhe: [
+        item.sessoes ? `${fmtNum(item.sessoes)} ${item.sessoes === 1 ? 'sessão' : 'sessões'}` : null,
+        item.duracaoMedia ? `sessão média de ${fmtNum(item.duracaoMedia)} min` : null
+      ].filter(Boolean).join(' · '),
+      icone: 'fa-location-dot'
+    })), {
+      ranking: true, iconeVazio: 'fa-location-dot',
+      textoVazio: 'Registre o local em ao menos 2 sessões para descobrir onde você lê mais rápido.'
+    });
+  })();
+
+  // ----- Abandono por gênero: proporção finalizados × abandonados -----
+  (function renderizarAbandono() {
+    const el = document.getElementById('viz-abandono-genero');
+    if (!el) return;
+    const lista = dados.taxaAbandonoPorGenero || [];
+    if (!lista.length) {
+      el.innerHTML = vizVazio('fa-ban', 'Finalize ou abandone ao menos 2 livros de um gênero para ver essa taxa.');
+      return;
+    }
+    el.innerHTML = `<div class="viz-barras">` + lista.map(item => {
+      const fin = Number(item.finalizados) || 0, ab = Number(item.abandonados) || 0;
+      const total = fin + ab;
+      const pctAb = total ? (ab / total) * 100 : 0;
+      return `<div class="viz-barra" title="${esc(item.genero)}: ${fmtNum(fin)} finalizados, ${fmtNum(ab)} abandonados">
+        <div class="viz-barra-topo"><span class="viz-rotulo">${esc(item.genero)}</span>
+          <span class="viz-valor">${fmtNum(item.taxaAbandono)}% de abandono</span></div>
+        <div class="viz-trilho viz-trilho--duplo">
+          <div class="viz-preenchimento" style="width:${(100 - pctAb).toFixed(1)}%;background:${corCategoria(item.genero)}"></div>
+          <div class="viz-preenchimento viz-preenchimento--abandono" style="width:${pctAb.toFixed(1)}%"></div>
+        </div>
+        <div class="viz-detalhe">${fmtNum(fin)} ${fin === 1 ? 'finalizado' : 'finalizados'} · ${fmtNum(ab)} ${ab === 1 ? 'abandonado' : 'abandonados'}</div>
+      </div>`;
+    }).join('') + `</div>
+      <p class="viz-legenda-dupla"><span><i class="viz-ponto-cor viz-ponto-cor--genero"></i>finalizados</span>
+      <span><i class="viz-ponto-cor viz-ponto-cor--abandono"></i>abandonados</span></p>`;
+  })();
+
+  // ----- Dias médios e densidade de anotações por gênero -----
+  (function renderizarDiasGenero() {
+    const el = document.getElementById('viz-dias-genero');
+    if (!el) return;
+    el.innerHTML = barrasHtml((dados.diasMediosPorGenero || []).map(item => ({
+      rotulo: item.genero, valor: Number(item.diasMedios) || 0,
+      exibicao: `${fmtNum(item.diasMedios)} ${item.diasMedios === 1 ? 'dia' : 'dias'}`,
+      detalhe: `${fmtNum(item.livros)} ${item.livros === 1 ? 'livro' : 'livros'} com início e fim registrados`
+    })), {
+      iconeVazio: 'fa-calendar-days',
+      textoVazio: 'Registre início e fim de ao menos 2 livros de um gênero para ver o tempo médio.'
+    });
+  })();
+  (function renderizarDensidade() {
+    const el = document.getElementById('viz-densidade-anotacoes');
+    if (!el) return;
+    el.innerHTML = barrasHtml((dados.densidadeAnotacoesPorGenero || []).map(item => ({
+      rotulo: item.genero, valor: Number(item.densidade) || 0,
+      exibicao: `${fmtNum(item.densidade, 1)} / 100 pág.`
+    })), {
+      iconeVazio: 'fa-pen-fancy',
+      textoVazio: 'Faça anotações e leia ao menos 100 páginas de um gênero para ver a densidade.'
+    });
+  })();
+}
 
   return { init };
 })();

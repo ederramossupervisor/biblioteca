@@ -16,22 +16,6 @@
   padding: 0.5rem 0.75rem;
 }
 
-/* ===== GRÁFICOS ===== */
-.card canvas {
-  max-height: 300px !important;
-  width: 100% !important;
-}
-
-/* Gráficos de velocidade (Insights Avançados) – 2 por linha */
-#grafico-velocidade-genero,
-#grafico-velocidade-periodo,
-#grafico-velocidade-humor,
-#grafico-velocidade-duracao {
-  width: 100% !important;
-  height: 150px !important;
-  max-height: 150px;
-}
-
 /* ===== CALENDÁRIO ===== */
 .calendario-dia {
   aspect-ratio: 1;
@@ -132,20 +116,6 @@
 }
 .mapa-resultado-busca { display:block; width:100%; text-align:left; border:0; background:none; padding:4px 2px; font-size:.85rem; color:inherit; border-bottom:1px solid rgba(127,127,127,.15); }
 
-/* ===== TABELAS DOS INSIGHTS AVANÇADOS ===== */
-#tabela-clima thead,
-#tabela-nota-humor thead,
-#tabela-local-velocidade thead,
-#tabela-abandono-genero thead,
-#tabela-nota-genero thead,
-#tabela-dias-genero thead,
-#tabela-densidade-anotacoes thead {
-  position: sticky;
-  top: 0;
-  background-color: var(--bg-card);
-  z-index: 1;
-}
-
 /* ===== PERCEPÇÕES em cartões ===== */
 .percepcoes-grade {
   display: grid;
@@ -199,3 +169,171 @@
   line-height: 1.45;
 }
 .percepcao-acao { align-self: flex-start; min-height: 44px; margin-top: auto; }
+
+/* ===== VISUAIS DE ESTATÍSTICAS (barras, colunas, rosca, tendência) =====
+   Mesma linguagem dos cartões de Percepções: papel/musgo, rótulo e valor
+   sempre visíveis, nada de eixo apertado nem legenda escondida. */
+.viz-card { border: 1px solid var(--border-color); border-radius: var(--radius); overflow: hidden; }
+.viz-cabecalho {
+  display: flex; align-items: center; gap: 0.65rem;
+  background: var(--bg-secondary); border-bottom: 1px solid var(--border-color);
+  padding: 0.75rem 1rem;
+}
+.viz-icone {
+  width: 38px; height: 38px; flex: 0 0 38px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--primary); background: var(--primary-light); font-size: 1rem;
+}
+.viz-titulos { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.viz-titulos strong { font-size: 1rem; color: var(--text-primary); }
+.viz-titulos small { color: var(--text-secondary); font-size: 0.8rem; }
+.viz { min-width: 0; }
+.viz-vazio {
+  display: flex; flex-direction: column; align-items: center; gap: 0.5rem;
+  text-align: center; padding: 1.75rem 1rem; color: var(--text-secondary);
+}
+.viz-vazio i { font-size: 1.9rem; opacity: 0.45; color: var(--primary); }
+.viz-vazio p { margin: 0; max-width: 34ch; line-height: 1.45; }
+.viz-rodape { color: var(--text-secondary); font-size: 0.82rem; margin: 0.6rem 0 0; }
+
+/* Barras horizontais */
+.viz-barras { display: flex; flex-direction: column; gap: 0.85rem; }
+.viz-barra-topo { display: flex; align-items: center; gap: 0.5rem; min-height: 1.4rem; }
+.viz-rotulo {
+  flex: 1; min-width: 0; font-weight: 600; color: var(--text-primary);
+  overflow-wrap: anywhere; line-height: 1.25;
+}
+.viz-valor { font-weight: 800; color: var(--text-primary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.viz-estrela { color: #C99A2E; font-size: 0.85em; }
+.viz-trilho {
+  height: 10px; border-radius: 999px; margin-top: 0.3rem;
+  background: var(--primary-light); overflow: hidden; display: flex;
+}
+.viz-preenchimento { height: 100%; border-radius: 999px; min-width: 0; transition: width 0.5s ease; }
+.viz-trilho--duplo .viz-preenchimento { border-radius: 0; }
+.viz-trilho--duplo .viz-preenchimento:first-child { border-radius: 999px 0 0 999px; }
+.viz-trilho--duplo .viz-preenchimento:last-child { border-radius: 0 999px 999px 0; }
+.viz-preenchimento--abandono { background: #B85450; }
+.viz-detalhe { color: var(--text-secondary); font-size: 0.8rem; margin-top: 0.25rem; }
+.viz-posicao {
+  flex: 0 0 auto; min-width: 2rem; text-align: center; font-weight: 800;
+  color: var(--text-secondary); background: var(--bg-secondary);
+  border: 1px solid var(--border-color); border-radius: 999px; padding: 0.1rem 0.4rem; font-size: 0.8rem;
+}
+.viz-posicao--topo { color: #fff; background: var(--primary); border-color: var(--primary); }
+.viz-chip-icone {
+  width: 30px; height: 30px; flex: 0 0 30px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; font-size: 0.85rem;
+  color: var(--viz-cor, var(--primary));
+  background: color-mix(in srgb, var(--viz-cor, var(--primary)) 16%, transparent);
+}
+.viz-legenda-dupla { display: flex; gap: 1rem; margin: 0.8rem 0 0; color: var(--text-secondary); font-size: 0.82rem; }
+.viz-legenda-dupla span { display: inline-flex; align-items: center; gap: 0.35rem; }
+.viz-ponto-cor { width: 10px; height: 10px; border-radius: 50%; flex: 0 0 10px; display: inline-block; }
+.viz-ponto-cor--genero { background: var(--primary); }
+.viz-ponto-cor--abandono { background: #B85450; }
+
+/* Faixa de distribuição (clima) */
+.viz-faixa { display: flex; height: 18px; border-radius: 999px; overflow: hidden; margin-bottom: 1rem; background: var(--primary-light); }
+.viz-faixa span { display: block; height: 100%; min-width: 3px; }
+.viz-faixa span + span { border-left: 2px solid var(--bg-card); }
+
+/* Colunas verticais */
+.viz-colunas {
+  display: grid; grid-template-columns: repeat(var(--viz-n, 12), minmax(0, 1fr));
+  gap: clamp(2px, 1.2vw, 10px); align-items: end; min-height: 190px;
+}
+.viz-coluna { display: flex; flex-direction: column; align-items: center; gap: 0.3rem; min-width: 0; height: 100%; }
+.viz-coluna-valor {
+  font-size: 0.72rem; font-weight: 700; color: var(--text-secondary);
+  min-height: 1rem; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.viz-coluna-trilho {
+  flex: 1; width: 100%; max-width: 44px; display: flex; align-items: flex-end;
+  background: linear-gradient(to top, var(--primary-light), transparent 85%);
+  border-radius: 8px 8px 4px 4px; overflow: hidden;
+}
+.viz-coluna-preenchimento {
+  width: 100%; border-radius: 8px 8px 0 0;
+  background: color-mix(in srgb, var(--primary) 55%, transparent);
+  transition: height 0.5s ease;
+}
+.viz-coluna--destaque .viz-coluna-preenchimento { background: var(--primary); }
+.viz-coluna--destaque .viz-coluna-valor { color: var(--primary); font-size: 0.8rem; }
+.viz-coluna-rotulo { font-size: 0.72rem; color: var(--text-secondary); text-transform: capitalize; white-space: nowrap; }
+
+/* Tendência (SVG) */
+.viz-tendencia svg { width: 100%; height: 150px; display: block; }
+.viz-area { fill: color-mix(in srgb, var(--primary) 16%, transparent); }
+.viz-linha { fill: none; stroke: var(--primary); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.viz-ponto { fill: var(--bg-card); stroke: var(--primary); stroke-width: 2; }
+.viz-ponto--pico { fill: var(--accent); stroke: var(--bg-card); }
+.viz-eixo {
+  display: flex; justify-content: space-between; color: var(--text-secondary);
+  font-size: 0.75rem; text-transform: capitalize; margin-top: 0.25rem;
+}
+.viz-resumo { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.9rem; }
+.viz-resumo span {
+  flex: 1 1 30%; min-width: 96px; display: flex; flex-direction: column; gap: 0.1rem;
+  background: var(--bg-secondary); border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm); padding: 0.55rem 0.7rem;
+}
+.viz-resumo strong { font-size: 1.05rem; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.viz-resumo small { color: var(--text-secondary); font-size: 0.75rem; line-height: 1.3; }
+
+/* Rosca + legenda */
+.viz-rosca { display: flex; align-items: center; gap: 1.1rem; flex-wrap: wrap; }
+.viz-rosca-grafico { position: relative; width: 148px; height: 148px; flex: 0 0 148px; margin: 0 auto; }
+.viz-rosca-grafico svg { width: 100%; height: 100%; display: block; }
+.viz-rosca-centro {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; pointer-events: none;
+}
+.viz-rosca-centro strong { font-size: 1.7rem; line-height: 1; color: var(--text-primary); }
+.viz-rosca-centro small { color: var(--text-secondary); font-size: 0.78rem; }
+.viz-legenda { list-style: none; margin: 0; padding: 0; flex: 1 1 190px; min-width: 0; display: flex; flex-direction: column; gap: 0.45rem; }
+.viz-legenda li { display: flex; align-items: center; gap: 0.5rem; }
+.viz-legenda-rotulo { flex: 1; min-width: 0; font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
+.viz-legenda strong { font-variant-numeric: tabular-nums; }
+.viz-legenda small { color: var(--text-secondary); min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Abas e painéis dos insights avançados */
+.viz-abas {
+  display: flex; flex-wrap: nowrap; gap: 0.45rem; overflow-x: auto;
+  padding-bottom: 0.35rem; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.viz-abas::-webkit-scrollbar { display: none; }
+.viz-abas .nav-link {
+  white-space: nowrap; border: 1px solid var(--border-color) !important;
+  border-radius: 999px !important; padding: 0.55rem 1rem; min-height: 44px;
+  color: var(--text-secondary); background: var(--bg-secondary); font-weight: 600;
+}
+.viz-abas .nav-link::after { display: none; }
+.viz-abas .nav-link.active { background: var(--primary); border-color: var(--primary) !important; color: #fff; }
+.viz-paineis { display: grid; grid-template-columns: 1fr; gap: 0.9rem; }
+@media (min-width: 768px) {
+  .viz-paineis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .viz-paineis--um { grid-template-columns: minmax(0, 560px); }
+}
+.viz-painel {
+  border: 1px solid var(--border-color); border-radius: var(--radius);
+  background: var(--bg-secondary); padding: 1rem; min-width: 0;
+}
+.viz-painel header { margin-bottom: 0.9rem; }
+.viz-painel h6 {
+  display: flex; align-items: center; gap: 0.5rem; margin: 0;
+  font-size: 0.95rem; color: var(--text-primary);
+}
+.viz-painel h6 i { color: var(--primary); }
+.viz-painel header p { margin: 0.2rem 0 0; color: var(--text-secondary); font-size: 0.82rem; line-height: 1.35; }
+
+@media (max-width: 420px) {
+  .viz-rosca { flex-direction: column; align-items: stretch; }
+  .viz-colunas { min-height: 165px; }
+  .viz-coluna-valor { font-size: 0.65rem; }
+  .viz-coluna-rotulo { font-size: 0.65rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .viz-preenchimento, .viz-coluna-preenchimento { transition: none; }
+}
+
