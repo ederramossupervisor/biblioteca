@@ -1,5 +1,5 @@
-// Calixteca – Service Worker v26 (shell completo + cache sob demanda para libs pesadas + cache de imagens/capas)
-const CACHE_NAME = 'leituras-v26';
+// Calixteca – Service Worker v27 (shell completo + cache sob demanda para libs pesadas + cache de imagens/capas)
+const CACHE_NAME = 'leituras-v27';
 const RUNTIME_CACHE_NAME = 'leituras-runtime-v15';
 
 // App shell: tudo que o app precisa pra funcionar offline logo de cara.

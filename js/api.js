@@ -85,12 +85,27 @@ const API = (() => {
       colecao_total: Number(book.colecaoTotal) || null
     };
   }
+  // Humor é escolhido por botões, mas registros antigos/importados podem
+  // trazer erro de digitação (ex.: "Feiz"). Normaliza na leitura e na
+  // gravação para o erro nunca virar categoria própria nos gráficos.
+  const _HUMORES_CANONICOS = ['Feliz', 'Neutro', 'Triste', 'Cansado', 'Empolgado',
+    'Relaxado', 'Reflexivo', 'Irritado', 'Emocionado', 'Confiante', 'Ansioso', 'Entediado'];
+  const _CORRECOES_HUMOR = { feiz: 'Feliz' };
+  function _normalizarHumor(valor) {
+    const texto = (valor || '').toString().trim().replace(/\s+/g, ' ');
+    if (!texto) return '';
+    const chave = texto.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (_CORRECOES_HUMOR[chave]) return _CORRECOES_HUMOR[chave];
+    const canonico = _HUMORES_CANONICOS.find(
+      (h) => h.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '') === chave);
+    return canonico || texto;
+  }
   function mapSessaoFull(r) {
     return {
       ID: r.id, LivroID: r.livro_id, Data: r.data, 'HoraInício': r.hora_inicio || '',
       HoraFim: r.hora_fim || '', Tempo: r.tempo || 0, 'PáginaInicial': r.pagina_inicial || 0,
       'PáginaFinal': r.pagina_final || 0, 'PáginasLidas': r.paginas_lidas || 0, Local: r.local || '',
-      Humor: r.humor || '', Clima: r.clima || '', 'Distrações': r.distracoes || '',
+      Humor: _normalizarHumor(r.humor), Clima: r.clima || '', 'Distrações': r.distracoes || '',
       Observações: r.observacoes || '',
       CapituloInicial: r.capitulo_inicial ?? '', CapituloFinal: r.capitulo_final ?? '',
       PercentualInicial: r.percentual_inicial ?? '', PercentualFinal: r.percentual_final ?? '',
@@ -1383,7 +1398,7 @@ const API = (() => {
     const row = {
       livro_id: sessao.livroID, data: sessao.data, hora_inicio: horaInicio, hora_fim: horaFim,
       tempo: tempoMinutos, pagina_inicial: pagInicial, pagina_final: pagFinal, paginas_lidas: paginasLidas,
-      local: sessao.local || '', humor: sessao.humor || '', clima: sessao.clima || '',
+      local: sessao.local || '', humor: _normalizarHumor(sessao.humor), clima: sessao.clima || '',
       distracoes: sessao.distracoes || '', observacoes: sessao.observacoes || '',
       ..._camposFieisSessao(sessao, null)
     };
@@ -1411,7 +1426,7 @@ const API = (() => {
       livro_id: novosDados.livroID || existente.livro_id, data: novosDados.data || existente.data,
       hora_inicio: horaInicio, hora_fim: horaFim, tempo: tempoMinutos, pagina_inicial: pagInicial,
       pagina_final: pagFinal, paginas_lidas: paginasLidas, local: novosDados.local || existente.local || '',
-      humor: novosDados.humor || existente.humor || '', clima: novosDados.clima || existente.clima || '',
+      humor: _normalizarHumor(novosDados.humor || existente.humor || ''), clima: novosDados.clima || existente.clima || '',
       distracoes: novosDados.distracoes || existente.distracoes || '',
       observacoes: novosDados.observacoes || existente.observacoes || '',
       ..._camposFieisSessao(novosDados, existente)
@@ -2233,7 +2248,7 @@ const API = (() => {
       sessoes.push({
         data, tempo, paginas, livroID, genero: livroInfo.genero, nota: livroInfo.nota,
         local: (r.local || '').toString().trim() || 'Não informado',
-        humor: (r.humor || '').toString().trim(), clima: (r.clima || '').toString().trim(),
+        humor: _normalizarHumor(r.humor), clima: (r.clima || '').toString().trim(),
         minutosInicio: _paraMinutosDoDia(r.hora_inicio)
       });
     });
