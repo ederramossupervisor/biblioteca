@@ -14,6 +14,7 @@ const Retrospectiva = (() => {
   let anoAtualSelecionado = new Date().getFullYear();
   let formatoAtual = 'cartaz';
   let resumoAtual = null;
+  let nomeAtual = ''; // nome no cartaz (editável no modal, lembrado no aparelho)
   const cacheCapasProxy = new Map(); // url -> dataUrl (ou null)
 
   function init() {
@@ -89,9 +90,125 @@ const Retrospectiva = (() => {
   }
 
   const esc = (v) => Util.escapeHTML(v === null || v === undefined ? '' : String(v));
+  // Títulos/autores podem vir com espaço sobrando no cadastro; sem limpar,
+  // sai “O Conde de Monte Cristo ” com espaço antes da aspa de fechamento.
+  const limpo = (v) => String(v === null || v === undefined ? '' : v).trim().replace(/\s+/g, ' ');
   const fmt = (n) => Math.round(Number(n) || 0).toLocaleString('pt-BR');
   const fmt1 = (n) => (Number(n) || 0).toFixed(1).replace('.', ',');
   const MESES_CURTOS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+
+  // ---------- Plano de layout: nada pode ser cortado ----------
+  // Cada formato tem altura fixa. Antes, o cartaz empilhava todas as
+  // seções com tamanhos fixos e o excedente era cortado em silêncio
+  // (com 43 capas, o "Livro do ano" saía pela metade nos stories).
+  // Agora o layout é planejado: densidade pela quantidade de capas,
+  // colunas do mosaico e conjunto de seções escolhidos por uma
+  // estimativa de altura que espelha o CSS (css/retrospectiva.css).
+  // Stories mostra tudo; cartaz e feed mostram um subconjunto coerente
+  // e completo (livro do ano + destaques lado a lado), e ganham
+  // comparações/conquistas quando sobra espaço. Como rede de segurança,
+  // ajustarParaCaber() mede o cartaz já montado no navegador e condensa
+  // mais um degrau se ainda passar da altura — prévia e imagem iguais.
+  const ALTURAS = {
+    // alturas estimadas (px, margens incluídas) por formato e densidade
+    stories: {
+      normal:        { pad: 64, cabecalho: 146, numeros: 80, comparacao: 47, capasExtra: 43, livro: 122, destaques: 80, ritmo: 122, ritmoNotas: 30, conquistas: 66, rodape: 44 },
+      compacta:      { pad: 50, cabecalho: 135, numeros: 74, comparacao: 42, capasExtra: 36, livro: 105, destaques: 70, ritmo: 92,  ritmoNotas: 28, conquistas: 54, rodape: 38 },
+      'muito-compacta': { pad: 44, cabecalho: 130, numeros: 72, comparacao: 40, capasExtra: 32, livro: 98,  destaques: 64, ritmo: 86,  ritmoNotas: 26, conquistas: 50, rodape: 34 }
+    },
+    cartaz: {
+      normal:        { pad: 34, cabecalho: 117, numeros: 70, comparacao: 47, capasExtra: 36, meio: 120, livro: 97, ritmoNotas: 28, conquistas: 60, rodape: 38 },
+      compacta:      { pad: 34, cabecalho: 117, numeros: 70, comparacao: 42, capasExtra: 36, meio: 120, livro: 97, ritmoNotas: 28, conquistas: 54, rodape: 38 },
+      'muito-compacta': { pad: 30, cabecalho: 112, numeros: 68, comparacao: 40, capasExtra: 32, meio: 112, livro: 88, ritmoNotas: 26, conquistas: 50, rodape: 34 }
+    },
+    feed: {
+      normal:        { pad: 26, cabecalho: 106, numeros: 68, comparacao: 42, capasExtra: 36, meio: 112, livro: 89, ritmoNotas: 28, conquistas: 54, rodape: 38 },
+      compacta:      { pad: 26, cabecalho: 106, numeros: 68, comparacao: 42, capasExtra: 36, meio: 112, livro: 89, ritmoNotas: 28, conquistas: 54, rodape: 38 },
+      'muito-compacta': { pad: 24, cabecalho: 98, numeros: 66, comparacao: 40, capasExtra: 32, meio: 104, livro: 80, ritmoNotas: 26, conquistas: 50, rodape: 34 }
+    }
+  };
+  const LARGURA_CONTEUDO = { stories: 468, cartaz: 476, feed: 484 };
+
+  // tem: { comparacao, livro, destaques, ritmo, conquistas } (o que os
+  // dados sustentam). Retorna densidade, colunas/fileiras do mosaico,
+  // seções que entram e a altura estimada total.
+  function planejarLayout(formatoChave, qtdCapas, tem) {
+    const formato = FORMATOS[formatoChave] || FORMATOS.cartaz;
+    tem = tem || {};
+    const densidade = qtdCapas > 50 ? 'muito-compacta' : (qtdCapas > 18 ? 'compacta' : 'normal');
+    const alt = ALTURAS[formatoChave][densidade];
+    const largura = LARGURA_CONTEUDO[formatoChave];
+    const minColunas = formatoChave === 'stories' ? 7 : 8;
+    const maxColunas = qtdCapas > 50 ? 16 : (formatoChave === 'feed' ? 15 : 13);
+
+    // Conjunto-base de seções por formato (só o que os dados têm).
+    const secoes = new Set();
+    if (formatoChave === 'stories') {
+      if (tem.comparacao) secoes.add('comparacao');
+      if (tem.livro) secoes.add('livro');
+      if (tem.destaques) secoes.add('destaques');
+      if (tem.ritmo) secoes.add('ritmo');
+      if (tem.conquistas) secoes.add('conquistas');
+    } else {
+      if (tem.livro || tem.destaques) secoes.add('meio'); // lado a lado
+      if (formatoChave === 'cartaz' && tem.ritmo) secoes.add('ritmoNotas');
+    }
+    // Ordem de sacrifício se nem com o mosaico mais denso couber:
+    // nunca meio cartão cortado — seção inteira sai, ou fica inteira.
+    const sacrificaveis = formatoChave === 'stories'
+      ? ['comparacao', 'ritmo', 'conquistas', 'destaques']
+      : ['ritmoNotas', 'meio'];
+
+    function alturaMosaico(colunas) {
+      if (!qtdCapas) return 0;
+      const fileiras = Math.ceil(qtdCapas / colunas);
+      const capaLargura = (largura - (colunas - 1) * 6) / colunas;
+      return alt.capasExtra + fileiras * capaLargura * 1.5 + (fileiras - 1) * 6;
+    }
+    function estimar(colunas) {
+      let total = alt.pad + alt.cabecalho + alt.numeros + alturaMosaico(colunas) + alt.rodape;
+      secoes.forEach((s) => { total += alt[s] || 0; });
+      // "meio" sem destaques é só o cartão do livro do ano, mais baixo.
+      if (secoes.has('meio') && !tem.destaques) total -= (alt.meio - alt.livro);
+      return Math.round(total);
+    }
+
+    const limite = formato.altura - 12; // margem de segurança
+    const fileirasAlvo = formatoChave === 'stories' && densidade === 'muito-compacta' ? 5 : 4;
+    let colunas = Math.max(minColunas, Math.min(maxColunas, Math.ceil(qtdCapas / fileirasAlvo) || minColunas));
+    while (estimar(colunas) > limite && colunas < maxColunas) colunas++;
+    for (const secao of sacrificaveis) {
+      if (estimar(colunas) <= limite) break;
+      secoes.delete(secao);
+      if (secao === 'ritmo' && tem.ritmo) secoes.add('ritmoNotas');
+    }
+    // Sobrou espaço no cartaz? Comparações e conquistas entram inteiras.
+    if (formatoChave === 'cartaz') {
+      ['comparacao', 'conquistas'].forEach((secao) => {
+        if (tem[secao] && estimar(colunas) + alt[secao] <= limite) secoes.add(secao);
+      });
+    }
+    return {
+      formato: formatoChave, densidade, colunas,
+      fileiras: qtdCapas ? Math.ceil(qtdCapas / colunas) : 0,
+      secoes: Array.from(secoes),
+      alturaEstimada: estimar(colunas), alturaFormato: formato.altura
+    };
+  }
+
+  // Rede de segurança no navegador real: se, mesmo planejado, o cartaz
+  // passar da altura do formato (fonte maior, título longo etc.),
+  // condensa em degraus até caber. Aplicado na prévia e no clone da
+  // imagem, para os dois saírem idênticos.
+  function ajustarParaCaber(cartao) {
+    if (!cartao || !cartao.clientHeight) return 0;
+    let nivel = 0;
+    while (nivel < 3 && cartao.scrollHeight > cartao.clientHeight + 1) {
+      nivel++;
+      cartao.classList.add('retro-ajuste-' + nivel);
+    }
+    return nivel;
+  }
 
   function estrelas(nota) {
     if (nota === null || nota === undefined || isNaN(nota)) return '';
@@ -105,9 +222,9 @@ const Retrospectiva = (() => {
 
   function capaHtml(item, classe) {
     if (item && item.capa) {
-      return '<span class="retro-capa ' + classe + '"><img src="' + esc(item.capa) + '" alt="" crossorigin="anonymous" loading="lazy" onerror="this.parentNode.classList.add(\'retro-capa-sem-imagem\');this.remove();"><span class="retro-capa-titulo">' + esc(item.titulo || '') + '</span></span>';
+      return '<span class="retro-capa ' + classe + '"><img src="' + esc(item.capa) + '" alt="" crossorigin="anonymous" loading="lazy" onerror="this.parentNode.classList.add(\'retro-capa-sem-imagem\');this.remove();"><span class="retro-capa-titulo">' + esc(limpo(item.titulo)) + '</span></span>';
     }
-    return '<span class="retro-capa retro-capa-sem-imagem ' + classe + '"><span class="retro-capa-titulo">' + esc((item && item.titulo) || '') + '</span></span>';
+    return '<span class="retro-capa retro-capa-sem-imagem ' + classe + '"><span class="retro-capa-titulo">' + esc(limpo(item && item.titulo)) + '</span></span>';
   }
 
   function comparacoesHtml(resumo) {
@@ -116,7 +233,7 @@ const Retrospectiva = (() => {
     if (horas >= 24) partes.push(fmt1(horas / 24) + ' dias inteiros lendo');
     if (resumo.maiorLivro && resumo.maiorLivro.numPag > 0 && resumo.paginasLidas > resumo.maiorLivro.numPag) {
       const vezes = resumo.paginasLidas / resumo.maiorLivro.numPag;
-      partes.push('o equivalente a ' + fmt1(vezes) + '× “' + resumo.maiorLivro.titulo + '”');
+      partes.push('o equivalente a ' + fmt1(vezes) + '× “' + limpo(resumo.maiorLivro.titulo) + '”');
     }
     if (resumo.diasComLeitura > 0 && resumo.paginasLidas > 0) {
       partes.push(fmt(resumo.paginasLidas / resumo.diasComLeitura) + ' páginas por dia de leitura');
@@ -125,7 +242,9 @@ const Retrospectiva = (() => {
     return '<p class="retro-comparacao">' + esc(partes.join(' · ')) + '</p>';
   }
 
-  function ritmoHtml(resumo) {
+  // modo: 'grafico' (colunas por mês + notas) ou 'notas' (só a linha
+  // de ritmo, para cartaz/feed e para quando o gráfico não couber).
+  function ritmoHtml(resumo, modo) {
     const ritmo = resumo.ritmo || {};
     const meses = Array.isArray(ritmo.paginasPorMes) ? ritmo.paginasPorMes : [];
     const maior = Math.max(0, ...meses);
@@ -142,6 +261,11 @@ const Retrospectiva = (() => {
     if (ritmo.melhorMes) notas.push('Melhor mês: <strong>' + esc(ritmo.melhorMes.nome) + '</strong> (' + fmt(ritmo.melhorMes.paginas) + ' pág.)');
     if (ritmo.maiorSequencia > 1) notas.push('Maior sequência: <strong>' + fmt(ritmo.maiorSequencia) + ' dias</strong> seguidos');
     if (resumo.velocidadeMedia > 0) notas.push('Velocidade média: <strong>' + esc(fmt1(resumo.velocidadeMedia)) + ' pág/h</strong>');
+    if (modo === 'notas') {
+      return notas.length
+        ? '<section class="retro-ritmo-notas-secao"><p class="retro-ritmo-notas">' + notas.join(' · ') + '</p></section>'
+        : '';
+    }
     return '<section class="retro-secao retro-ritmo">' +
       '<h4 class="retro-secao-titulo">Páginas por mês</h4>' +
       '<div class="retro-meses">' + barras + '</div>' +
@@ -151,19 +275,19 @@ const Retrospectiva = (() => {
 
   function destaquesHtml(resumo) {
     const itens = [];
-    if (resumo.maiorLivro && (!resumo.livroDoAno || resumo.maiorLivro.titulo !== resumo.livroDoAno.titulo)) {
-      itens.push({ rotulo: 'Maior livro', valor: resumo.maiorLivro.titulo, detalhe: fmt(resumo.maiorLivro.numPag) + ' páginas' });
+    if (resumo.maiorLivro && (!resumo.livroDoAno || limpo(resumo.maiorLivro.titulo) !== limpo(resumo.livroDoAno.titulo))) {
+      itens.push({ rotulo: 'Maior livro', valor: limpo(resumo.maiorLivro.titulo), detalhe: fmt(resumo.maiorLivro.numPag) + ' páginas' });
     } else if (resumo.maiorLivro) {
       itens.push({ rotulo: 'Maior livro', valor: fmt(resumo.maiorLivro.numPag) + ' páginas', detalhe: 'também foi o livro do ano' });
     }
     if (resumo.leituraMaisRapida) {
-      itens.push({ rotulo: 'Leitura mais rápida', valor: resumo.leituraMaisRapida.titulo, detalhe: fmt1(resumo.leituraMaisRapida.velocidade) + ' pág/h' });
+      itens.push({ rotulo: 'Leitura mais rápida', valor: limpo(resumo.leituraMaisRapida.titulo), detalhe: fmt1(resumo.leituraMaisRapida.velocidade) + ' pág/h' });
     }
     if (resumo.autorTop) {
-      itens.push({ rotulo: 'Autor do ano', valor: resumo.autorTop.nome, detalhe: resumo.autorTop.count + (resumo.autorTop.count === 1 ? ' livro' : ' livros') });
+      itens.push({ rotulo: 'Autor do ano', valor: limpo(resumo.autorTop.nome), detalhe: resumo.autorTop.count + (resumo.autorTop.count === 1 ? ' livro' : ' livros') });
     }
     if (resumo.generoTop) {
-      itens.push({ rotulo: 'Gênero favorito', valor: resumo.generoTop.nome, detalhe: resumo.generoTop.count + (resumo.generoTop.count === 1 ? ' livro' : ' livros') });
+      itens.push({ rotulo: 'Gênero favorito', valor: limpo(resumo.generoTop.nome), detalhe: resumo.generoTop.count + (resumo.generoTop.count === 1 ? ' livro' : ' livros') });
     }
     if (!itens.length) return '';
     return '<div class="retro-destaques">' + itens.map((item) =>
@@ -178,26 +302,53 @@ const Retrospectiva = (() => {
     let html = '<section class="retro-secao retro-conquistas"><span class="retro-conquistas-icone">🏆</span><div>' +
       '<strong>' + fmt(c.noAno) + (c.noAno === 1 ? ' conquista desbloqueada' : ' conquistas desbloqueadas') + ' em ' + esc(resumo.ano) + '</strong>' +
       '<span>' + fmt(c.total) + ' de ' + fmt(c.catalogo) + ' no total';
-    if (c.destaque && c.destaque.nome) html += ' · destaque: ' + esc(c.destaque.nome);
+    if (c.destaque && c.destaque.nome) html += ' · destaque: ' + esc(limpo(c.destaque.nome));
     return html + '</span></div></section>';
   }
 
+  function livroDoAnoHtml(resumo) {
+    const livroDoAno = resumo.livroDoAno;
+    if (!livroDoAno) return '';
+    return '<section class="retro-secao retro-livro-ano">' + capaHtml(livroDoAno, 'retro-capa-destaque') +
+      '<div class="retro-livro-ano-texto"><span class="retro-destaque-rotulo">Livro do ano</span>' +
+      '<strong class="retro-livro-ano-titulo">' + esc(limpo(livroDoAno.titulo)) + '</strong>' +
+      (livroDoAno.autor ? '<span class="retro-livro-ano-autor">' + esc(limpo(livroDoAno.autor)) + '</span>' : '') +
+      estrelas(livroDoAno.nota) +
+      (livroDoAno.nota !== null && livroDoAno.nota !== undefined
+        ? '<span class="retro-livro-ano-nota">nota ' + esc(fmt1(livroDoAno.nota)) + ' de 5</span>' : '') +
+      '</div></section>';
+  }
+
   function cartaoHtml(resumo) {
-    const marca = resumo.marca || document.title || 'calixteca';
+    const marca = limpo(resumo.marca) || limpo(document.title) || 'calixteca';
     const logo = (document.querySelector('[data-app-logo]') || {}).src || 'img/icons/icon-128x128.png';
     const capas = Array.isArray(resumo.capas) ? resumo.capas : [];
-    // Mosaico de capas dimensionado para caber no formato sem cortar o
-    // rodapé: stories comporta 5 fileiras; cartaz/feed, 3.
-    const fileiras = formatoAtual === 'stories' ? 5 : 3;
-    const colunas = Math.max(5, Math.min(formatoAtual === 'stories' ? 9 : 15,
-      Math.ceil(capas.length / fileiras) || 5));
-    const livroDoAno = resumo.livroDoAno;
-    return '<article id="retrospectiva-cartao" class="retro-cartao retro-formato-' + formatoAtual + '">' +
+    const nome = limpo(nomeAtual) || limpo(resumo.nomeLeitor);
+    const comparacao = comparacoesHtml(resumo);
+    const destaques = destaquesHtml(resumo);
+    const conquistas = conquistasHtml(resumo);
+    const ritmo = resumo.ritmo || {};
+    const temRitmo = !!((ritmo.paginasPorMes || []).some((n) => n > 0) || ritmo.maiorSequencia > 1 || resumo.velocidadeMedia > 0);
+    const plano = planejarLayout(formatoAtual, capas.length, {
+      comparacao: !!comparacao, livro: !!resumo.livroDoAno,
+      destaques: !!destaques, ritmo: temRitmo, conquistas: !!conquistas
+    });
+    const tem = (secao) => plano.secoes.includes(secao);
+    const livro = livroDoAnoHtml(resumo);
+    // Stories empilha livro do ano e destaques; cartaz/feed põem os dois
+    // lado a lado — é o que faz o subconjunto caber sem cortar nada.
+    const meio = formatoAtual === 'stories'
+      ? (tem('livro') ? livro : '') + (tem('destaques') ? destaques : '')
+      : (tem('meio')
+        ? '<div class="retro-meio">' + livro + destaques + '</div>'
+        : '');
+    return '<article id="retrospectiva-cartao" class="retro-cartao retro-formato-' + formatoAtual +
+      ' retro-densidade-' + plano.densidade + '">' +
       '<header class="retro-cabecalho">' +
         '<p class="retro-marca-topo">' + esc(marca) + ' apresenta</p>' +
         '<h3 class="retro-titulo">Retrospectiva de leitura</h3>' +
         '<div class="retro-ano">' + esc(resumo.ano) + '</div>' +
-        (resumo.nomeLeitor ? '<p class="retro-leitor">' + esc(resumo.nomeLeitor) + '</p>' : '') +
+        '<p class="retro-leitor"' + (nome ? '' : ' hidden') + '>' + esc(nome) + '</p>' +
       '</header>' +
       '<section class="retro-numeros">' +
         '<div class="retro-numero-item"><strong>' + fmt(resumo.livrosFinalizados) + '</strong><span>livros finalizados</span></div>' +
@@ -205,25 +356,16 @@ const Retrospectiva = (() => {
         '<div class="retro-numero-item"><strong>' + esc(fmt1(resumo.horasLidas)) + 'h</strong><span>de leitura</span></div>' +
         '<div class="retro-numero-item"><strong>' + fmt(resumo.diasComLeitura) + '</strong><span>dias com leitura</span></div>' +
       '</section>' +
-      comparacoesHtml(resumo) +
+      (tem('comparacao') ? comparacao : '') +
       (capas.length
         ? '<section class="retro-secao retro-capas-secao"><h4 class="retro-secao-titulo">Os livros do ano</h4>' +
-          '<div class="retro-capas" style="--retro-colunas:' + colunas + '">' +
+          '<div class="retro-capas" style="--retro-colunas:' + plano.colunas + '">' +
           capas.map((c) => capaHtml(c, 'retro-capa-grade')).join('') + '</div></section>'
         : '') +
-      (livroDoAno
-        ? '<section class="retro-secao retro-livro-ano">' + capaHtml(livroDoAno, 'retro-capa-destaque') +
-          '<div class="retro-livro-ano-texto"><span class="retro-destaque-rotulo">Livro do ano</span>' +
-          '<strong class="retro-livro-ano-titulo">' + esc(livroDoAno.titulo) + '</strong>' +
-          (livroDoAno.autor ? '<span class="retro-livro-ano-autor">' + esc(livroDoAno.autor) + '</span>' : '') +
-          estrelas(livroDoAno.nota) +
-          (livroDoAno.nota !== null && livroDoAno.nota !== undefined
-            ? '<span class="retro-livro-ano-nota">nota ' + esc(fmt1(livroDoAno.nota)) + ' de 5</span>' : '') +
-          '</div></section>'
-        : '') +
-      destaquesHtml(resumo) +
-      ritmoHtml(resumo) +
-      conquistasHtml(resumo) +
+      meio +
+      (tem('ritmo') ? ritmoHtml(resumo, 'grafico') : '') +
+      (tem('ritmoNotas') ? ritmoHtml(resumo, 'notas') : '') +
+      (tem('conquistas') ? conquistas : '') +
       '<footer class="retro-rodape"><img src="' + esc(logo) + '" alt="">' + esc(marca) + ' · retrospectiva ' + esc(resumo.ano) + '</footer>' +
       '</article>';
   }
@@ -241,8 +383,15 @@ const Retrospectiva = (() => {
     const botoes = Object.entries(FORMATOS).map(([chave, f]) =>
       '<button type="button" class="retro-formato-btn' + (chave === formatoAtual ? ' ativo' : '') +
       '" data-formato="' + chave + '" aria-pressed="' + (chave === formatoAtual) + '">' + esc(f.rotulo) + '</button>').join('');
+    if (!nomeAtual) {
+      try { nomeAtual = localStorage.getItem('retro-nome-cartaz') || ''; } catch (e) { /* sem memória local */ }
+    }
+    if (!nomeAtual) nomeAtual = limpo(resumo.nomeLeitor);
     corpo.innerHTML =
       '<div class="retro-formatos" role="group" aria-label="Formato da imagem">' + botoes + '</div>' +
+      '<label class="retro-nome-campo">Nome no cartaz' +
+      '<input type="text" id="retro-nome-input" maxlength="40" autocomplete="name" ' +
+      'placeholder="Seu nome" value="' + esc(nomeAtual) + '"></label>' +
       '<div class="retro-previa" id="retro-previa"><div class="retro-previa-escala" id="retro-previa-escala">' +
       cartaoHtml(resumo) + '</div></div>' +
       '<p class="retro-ajuda">Baixe ou compartilhe no formato escolhido — a imagem sai em 1080px de largura, pronta para postar.</p>';
@@ -252,7 +401,20 @@ const Retrospectiva = (() => {
         renderizar(resumoAtual);
       });
     });
+    const inputNome = document.getElementById('retro-nome-input');
+    if (inputNome) {
+      inputNome.addEventListener('input', () => {
+        nomeAtual = inputNome.value;
+        try { localStorage.setItem('retro-nome-cartaz', nomeAtual); } catch (e) { /* idem */ }
+        const leitor = corpo.querySelector('.retro-leitor');
+        if (leitor) {
+          leitor.textContent = limpo(nomeAtual);
+          leitor.hidden = !limpo(nomeAtual);
+        }
+      });
+    }
     definirBotoesAtivos(true);
+    ajustarParaCaber(document.getElementById('retrospectiva-cartao'));
     requestAnimationFrame(ajustarPrevia);
   }
 
@@ -333,6 +495,7 @@ const Retrospectiva = (() => {
       const clone = palco.querySelector('.retro-cartao');
       await prepararCapas(clone);
       if (document.fonts && document.fonts.ready) await document.fonts.ready;
+      ajustarParaCaber(clone);
       const canvas = await html2canvas(clone, {
         backgroundColor: null, scale: 2, useCORS: true, allowTaint: false,
         width: formato.largura, height: formato.altura,
@@ -372,5 +535,5 @@ const Retrospectiva = (() => {
     init();
   }
 
-  return { init, _formatos: FORMATOS };
+  return { init, _formatos: FORMATOS, _planejarLayout: planejarLayout, _cartaoHtml: cartaoHtml, _ajustarParaCaber: ajustarParaCaber };
 })();

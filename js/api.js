@@ -2005,15 +2005,25 @@ const API = (() => {
       }
     } catch (e) { console.warn('Conquistas da retrospectiva não carregadas:', e); }
 
-    // Nome para o cartaz: nome do leitor no cadastro, se houver; e a marca
-    // (nome do app no perfil dele).
+    // Nome para o cartaz: nome do leitor no cadastro, se houver; sem
+    // cadastro (metadados vazios), deriva do e-mail ("eder.ramos@..."
+    // vira "Eder Ramos") — e o modal ainda deixa corrigir na mão.
+    // A marca é o nome do app no perfil dele.
     let nomeLeitor = '', marca = '';
     try {
       const { data } = await sb.auth.getSession();
-      const meta = data && data.session && data.session.user
-        ? (data.session.user.user_metadata || {}) : {};
-      nomeLeitor = (meta.full_name || meta.name || '').toString().trim();
-    } catch (e) { /* sem nome, o cartaz usa só o ano */ }
+      const usuario = data && data.session ? data.session.user : null;
+      const meta = usuario ? (usuario.user_metadata || {}) : {};
+      nomeLeitor = (meta.full_name || meta.name || meta.display_name || '').toString().trim();
+      if (!nomeLeitor && usuario && usuario.email) {
+        const local = String(usuario.email).split('@')[0];
+        const partes = local.split(/[._-]+/).filter((p) => /^[a-zà-ÿ]{2,}$/i.test(p));
+        const genericos = ['contato', 'admin', 'administrador', 'usuario', 'leitor', 'biblioteca'];
+        if (partes.length && !genericos.includes(partes[0].toLowerCase())) {
+          nomeLeitor = partes.map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()).join(' ');
+        }
+      }
+    } catch (e) { /* sem nome, o modal pede e lembra no aparelho */ }
     try {
       const { data } = await sb.from('perfis').select('nome_app').maybeSingle();
       if (data && data.nome_app) marca = String(data.nome_app).trim();
