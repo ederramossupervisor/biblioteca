@@ -191,10 +191,16 @@ const API = (() => {
         return;
       }
       _ciclosConcluidosDoLivro(l, ciclosPorLivro).forEach((ciclo) => {
+        const capa = l.url_capa || l.imagem_capa || '';
         concluidos.push({
+          id: l.id || null, ids: l.id ? [l.id] : [],
           titulo: l.titulo || '', autor: l.autor || '', editora: l.editora || '',
           genero: l.genero || '', subgenero: (l.subgenero || '').toString().trim(),
           numPag: Number(l.numero_paginas) || 0,
+          capa, capas: capa ? [{ titulo: l.titulo || '', capa }] : [],
+          nota: (l.nota === null || l.nota === undefined || l.nota === '') ? null : Number(l.nota),
+          favorito: !!l.favorito,
+          dataInicio: l.data_inicio ? parseDataLocal(l.data_inicio) : null,
           dataTermino: ciclo.data_termino ? parseDataLocal(ciclo.data_termino) : null
         });
       });
@@ -213,12 +219,23 @@ const API = (() => {
         const datas = doCiclo.map((c) => c.data_termino ? parseDataLocal(c.data_termino) : null);
         const dataTermino = datas.every((d) => d && !isNaN(d.getTime()))
           ? new Date(Math.max(...datas.map((d) => d.getTime()))) : null;
-        const ultimo = volumes.slice().sort((a, b) => (Number(a.volume_numero) || 0) - (Number(b.volume_numero) || 0)).pop();
+        const ordenados = volumes.slice().sort((a, b) => (Number(a.volume_numero) || 0) - (Number(b.volume_numero) || 0));
+        const ultimo = ordenados[ordenados.length - 1];
+        const notas = volumes.map((v) => Number(v.nota)).filter((n) => !isNaN(n) && n > 0);
+        const inicios = volumes.map((v) => v.data_inicio ? parseDataLocal(v.data_inicio) : null)
+          .filter((d) => d && !isNaN(d.getTime()));
         concluidos.push({
+          id: ultimo.id || null,
+          ids: volumes.map((v) => v.id).filter(Boolean),
           titulo: (ultimo.obra || ultimo.titulo || '').toString().trim(),
           autor: ultimo.autor || '', editora: ultimo.editora || '',
           genero: ultimo.genero || '', subgenero: (ultimo.subgenero || '').toString().trim(),
           numPag: volumes.reduce((soma, v) => soma + (Number(v.numero_paginas) || 0), 0),
+          capa: ultimo.url_capa || ultimo.imagem_capa || (ordenados[0].url_capa || ordenados[0].imagem_capa || ''),
+          capas: ordenados.map((v) => ({ titulo: v.titulo || '', capa: v.url_capa || v.imagem_capa || '' })),
+          nota: notas.length ? Math.round((notas.reduce((s, n) => s + n, 0) / notas.length) * 10) / 10 : null,
+          favorito: volumes.some((v) => !!v.favorito),
+          dataInicio: inicios.length ? new Date(Math.min(...inicios.map((d) => d.getTime()))) : null,
           dataTermino
         });
       });
@@ -1872,25 +1889,55 @@ const API = (() => {
     };
   }
 
+  // Retrospectiva do ano (cartão para postar): além dos totais, devolve as
+  // capas dos finalizados (contagem colapsada: obra em volumes entra 1 vez,
+  // mas cada volume mostra sua capa), destaques, ritmo mês a mês e
+  // conquistas do ano. Item sem dado suficiente vem null e não aparece.
   async function obterResumoAno(ano) {
     ano = Number(ano) || new Date().getFullYear();
-    const sessRaw = await todos('sessoes', 'data,tempo,paginas_lidas');
-    let minutosAno = 0, paginasViaSessoes = 0; const diasUnicos = {};
+    const sessRaw = await todos('sessoes', 'data,tempo,paginas_lidas,livro_id');
+    let minutosAno = 0, paginasViaSessoes = 0;
+    const diasUnicos = new Set();
+    const paginasPorMes = new Array(12).fill(0);
+    const porLivroAno = {}; // livro_id -> { minutos, paginas } no ano
     sessRaw.forEach((r) => {
       const d = r.data ? parseDataLocal(r.data) : null;
-      if (d && !isNaN(d.getTime()) && d.getFullYear() === ano) {
-        minutosAno += Number(r.tempo) || 0; paginasViaSessoes += Number(r.paginas_lidas) || 0;
-        diasUnicos[d.toDateString()] = true;
+      if (!(d && !isNaN(d.getTime()) && d.getFullYear() === ano)) return;
+      const tempo = Number(r.tempo) || 0, paginas = Number(r.paginas_lidas) || 0;
+      minutosAno += tempo; paginasViaSessoes += paginas;
+      diasUnicos.add(formatDataLocal(d));
+      paginasPorMes[d.getMonth()] += paginas;
+      if (r.livro_id) {
+        if (!porLivroAno[r.livro_id]) porLivroAno[r.livro_id] = { minutos: 0, paginas: 0 };
+        porLivroAno[r.livro_id].minutos += tempo;
+        porLivroAno[r.livro_id].paginas += paginas;
       }
     });
-    const diasComLeitura = Object.keys(diasUnicos).length;
+    const diasComLeitura = diasUnicos.size;
     const velocidadeMedia = minutosAno > 0 ? Math.round((paginasViaSessoes / (minutosAno / 60)) * 10) / 10 : 0;
 
-    const livrosRaw = await todos('livros', 'id,titulo,status,data_termino,genero,subgenero,autor,editora,numero_paginas,obra,volume_numero,volume_total');
-    let livrosFinalizadosAno = 0; const generosCont = {}, autoresCont = {};
-    _concluidosColapsados(livrosRaw, await _ciclosPorLivro()).forEach((l) => {
-      if (!(l.dataTermino && l.dataTermino.getFullYear() === ano)) return;
-      livrosFinalizadosAno++;
+    // Maior sequência de dias seguidos com leitura dentro do ano.
+    const diasOrdenados = Array.from(diasUnicos).sort();
+    let maiorSequencia = diasOrdenados.length ? 1 : 0, sequenciaAtual = maiorSequencia;
+    for (let i = 1; i < diasOrdenados.length; i++) {
+      const diff = Math.round((parseDataLocal(diasOrdenados[i]) - parseDataLocal(diasOrdenados[i - 1])) / 86400000);
+      sequenciaAtual = diff === 1 ? sequenciaAtual + 1 : 1;
+      if (sequenciaAtual > maiorSequencia) maiorSequencia = sequenciaAtual;
+    }
+    const nomesMeses = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
+      'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+    const maiorPaginasMes = Math.max(0, ...paginasPorMes);
+    const melhorMes = maiorPaginasMes > 0
+      ? { nome: nomesMeses[paginasPorMes.indexOf(maiorPaginasMes)], paginas: maiorPaginasMes }
+      : null;
+
+    const livrosRaw = await todos('livros',
+      'id,titulo,status,data_inicio,data_termino,genero,subgenero,autor,editora,numero_paginas,nota,favorito,url_capa,imagem_capa,obra,volume_numero,volume_total');
+    const generosCont = {}, autoresCont = {};
+    const concluidosAno = _concluidosColapsados(livrosRaw, await _ciclosPorLivro())
+      .filter((l) => l.dataTermino && l.dataTermino.getFullYear() === ano)
+      .sort((a, b) => a.dataTermino - b.dataTermino);
+    concluidosAno.forEach((l) => {
       const genero = (l.genero || '').toString().trim();
       const autor = (l.autor || '').toString().trim();
       if (genero) generosCont[genero] = (generosCont[genero] || 0) + 1;
@@ -1899,11 +1946,94 @@ const API = (() => {
     const generoOrdenado = Object.entries(generosCont).sort((a, b) => b[1] - a[1])[0];
     const autorOrdenado = Object.entries(autoresCont).sort((a, b) => b[1] - a[1])[0];
 
+    const resumoLivro = (l) => l ? {
+      titulo: l.titulo, autor: l.autor, capa: l.capa || '', numPag: l.numPag,
+      nota: l.nota, favorito: !!l.favorito,
+      dataTermino: l.dataTermino ? formatDataLocal(l.dataTermino) : null
+    } : null;
+    // Livro do ano: maior nota; empate decide favorito, depois o maior.
+    const comNota = concluidosAno.filter((l) => l.nota !== null && l.nota !== undefined && !isNaN(l.nota));
+    const livroDoAno = comNota.length ? comNota.slice().sort((a, b) =>
+      (b.nota - a.nota) || ((b.favorito ? 1 : 0) - (a.favorito ? 1 : 0)) || (b.numPag - a.numPag))[0] : null;
+    const maiorLivro = concluidosAno.length
+      ? concluidosAno.slice().sort((a, b) => b.numPag - a.numPag)[0] : null;
+    // Leitura mais rápida: velocidade nas sessões do ano, só com base
+    // mínima (≥1h registrada e ≥50 páginas) para não premiar ruído.
+    let leituraMaisRapida = null;
+    concluidosAno.forEach((l) => {
+      let minutos = 0, paginas = 0;
+      (l.ids || []).forEach((id) => {
+        const s = porLivroAno[id];
+        if (s) { minutos += s.minutos; paginas += s.paginas; }
+      });
+      if (minutos < 60 || paginas < 50) return;
+      const velocidade = Math.round((paginas / (minutos / 60)) * 10) / 10;
+      if (!leituraMaisRapida || velocidade > leituraMaisRapida.velocidade) {
+        leituraMaisRapida = { ...resumoLivro(l), velocidade, paginas, minutos };
+      }
+    });
+
+    // Conquistas: conta pela data registrada. Reconhecimentos retroativos
+    // podem concentrar datas no ano em que o sistema passou a registrar;
+    // o destaque é a de maior "patamar" dentro da própria métrica.
+    let conquistas = null;
+    try {
+      const obtidas = await todos('conquistas', 'nome,descricao,data_conquistada');
+      const doAno = (obtidas || []).filter((c) => {
+        const d = c.data_conquistada ? new Date(c.data_conquistada) : null;
+        return d && !isNaN(d.getTime()) && d.getFullYear() === ano;
+      });
+      if (doAno.length) {
+        const maxPorMetrica = {};
+        CATALOGO_CONQUISTAS.forEach((c) => {
+          maxPorMetrica[c.metrica] = Math.max(maxPorMetrica[c.metrica] || 0, c.meta);
+        });
+        const porNome = {};
+        CATALOGO_CONQUISTAS.forEach((c) => { porNome[c.nome] = c; });
+        const destaque = doAno.slice().sort((a, b) => {
+          const ca = porNome[a.nome], cb = porNome[b.nome];
+          const ra = ca ? ca.meta / (maxPorMetrica[ca.metrica] || ca.meta) : 0;
+          const rb = cb ? cb.meta / (maxPorMetrica[cb.metrica] || cb.meta) : 0;
+          return (rb - ra) || ((cb ? cb.meta : 0) - (ca ? ca.meta : 0));
+        })[0];
+        conquistas = {
+          noAno: doAno.length,
+          total: (obtidas || []).length,
+          catalogo: CATALOGO_CONQUISTAS.length,
+          destaque: destaque ? { nome: destaque.nome, descricao: destaque.descricao || '' } : null
+        };
+      }
+    } catch (e) { console.warn('Conquistas da retrospectiva não carregadas:', e); }
+
+    // Nome para o cartaz: nome do leitor no cadastro, se houver; e a marca
+    // (nome do app no perfil dele).
+    let nomeLeitor = '', marca = '';
+    try {
+      const { data } = await sb.auth.getSession();
+      const meta = data && data.session && data.session.user
+        ? (data.session.user.user_metadata || {}) : {};
+      nomeLeitor = (meta.full_name || meta.name || '').toString().trim();
+    } catch (e) { /* sem nome, o cartaz usa só o ano */ }
+    try {
+      const { data } = await sb.from('perfis').select('nome_app').maybeSingle();
+      if (data && data.nome_app) marca = String(data.nome_app).trim();
+    } catch (e) { /* marca cai para o título da página no front */ }
+
+    const paginasLidas = await _paginasLidasNoAno(ano);
     return {
-      ano, livrosFinalizados: livrosFinalizadosAno, paginasLidas: await _paginasLidasNoAno(ano),
-      horasLidas: (minutosAno / 60).toFixed(1), diasComLeitura, velocidadeMedia,
+      ano, nomeLeitor, marca,
+      livrosFinalizados: concluidosAno.length, paginasLidas,
+      horasLidas: (minutosAno / 60).toFixed(1), minutosAno, diasComLeitura, velocidadeMedia,
       generoTop: generoOrdenado ? { nome: generoOrdenado[0], count: generoOrdenado[1] } : null,
-      autorTop: autorOrdenado ? { nome: autorOrdenado[0], count: autorOrdenado[1] } : null
+      autorTop: autorOrdenado ? { nome: autorOrdenado[0], count: autorOrdenado[1] } : null,
+      capas: concluidosAno.flatMap((l) => (l.capas && l.capas.length)
+        ? l.capas.map((c) => ({ titulo: c.titulo || l.titulo, capa: c.capa || '' }))
+        : [{ titulo: l.titulo, capa: l.capa || '' }]),
+      livroDoAno: resumoLivro(livroDoAno),
+      maiorLivro: maiorLivro && maiorLivro.numPag > 0 ? resumoLivro(maiorLivro) : null,
+      leituraMaisRapida,
+      ritmo: { paginasPorMes, melhorMes, maiorSequencia },
+      conquistas
     };
   }
 
