@@ -2072,32 +2072,67 @@ const API = (() => {
     // do vídeo da retrospectiva. Só leitura; livro/autor/capa vêm do
     // cadastro pelo livro_id (obra em volumes mostra o nome da obra).
     // As do ano selecionado vêm primeiro; dentro de cada grupo, da mais
-    // recente para a mais antiga. Sem tabela ou sem citação, lista vazia
-    // e a cena simplesmente não entra.
+    // recente para a mais antiga. Sem citação em nenhuma fonte, lista
+    // vazia e a cena simplesmente não entra.
+    //
+    // Duas fontes, porque o app guarda citação em dois lugares:
+    // 1) tabela `citacoes` (trecho = texto da citação);
+    // 2) `anotacoes` com categoria "Citação" — é onde o formulário de
+    //    sessão grava: o texto digitado vai para `comentario` e
+    //    `trecho` fica vazio (ver coletarAnotacoesDoForm em leitura.js).
+    // Ler só a tabela `citacoes` deixava o seletor vazio para quem
+    // anota pelo formulário de sessão. Cada fonte falha sozinha, sem
+    // esvaziar a outra; duplicatas (mesmo livro + mesmo texto) entram
+    // uma vez só.
     let citacoes = [];
-    try {
-      const citRaw = await todos('citacoes', 'id,livro_id,trecho,pagina,comentario,data');
-      citacoes = (citRaw || [])
-        .filter((c) => (c.trecho || '').toString().trim())
-        .map((c) => {
-          const grupo = c.livro_id ? grupoDoLivro(livroPorId[c.livro_id]) : null;
-          const d = c.data ? parseDataLocal(c.data) : null;
-          const dataValida = d && !isNaN(d.getTime()) ? d : null;
-          return {
-            id: c.id,
-            trecho: c.trecho.toString().trim(),
-            pagina: (c.pagina || '').toString().trim(),
-            comentario: (c.comentario || '').toString().trim(),
-            data: dataValida ? formatDataLocal(dataValida) : '',
-            ano: dataValida ? dataValida.getFullYear() : null,
-            livroTitulo: grupo ? grupo.titulo : '',
-            autor: grupo ? grupo.autor : '',
-            capa: grupo ? grupo.capa : ''
-          };
+    {
+      const normalizar = (v) => (v || '').toString().trim().toLowerCase()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const montar = (c, id, texto, comentario) => {
+        const grupo = c.livro_id ? grupoDoLivro(livroPorId[c.livro_id]) : null;
+        const d = c.data ? parseDataLocal(c.data) : null;
+        const dataValida = d && !isNaN(d.getTime()) ? d : null;
+        return {
+          id,
+          trecho: texto,
+          pagina: (c.pagina || '').toString().trim(),
+          comentario: comentario || '',
+          data: dataValida ? formatDataLocal(dataValida) : '',
+          ano: dataValida ? dataValida.getFullYear() : null,
+          livroTitulo: grupo ? grupo.titulo : '',
+          autor: grupo ? grupo.autor : '',
+          capa: grupo ? grupo.capa : ''
+        };
+      };
+      const coletadas = [];
+      try {
+        const citRaw = await todos('citacoes', 'id,livro_id,trecho,pagina,comentario,data');
+        (citRaw || []).forEach((c) => {
+          const texto = (c.trecho || '').toString().trim();
+          if (texto) coletadas.push(montar(c, c.id, texto, (c.comentario || '').toString().trim()));
+        });
+      } catch (e) { console.warn('Citações (tabela citacoes) não carregadas:', e); }
+      try {
+        const anotRaw = await todos('anotacoes', 'id,livro_id,categoria,trecho,pagina,comentario,data');
+        (anotRaw || []).forEach((a) => {
+          if (normalizar(a.categoria) !== 'citacao') return;
+          const trecho = (a.trecho || '').toString().trim();
+          const comentario = (a.comentario || '').toString().trim();
+          const texto = trecho || comentario;
+          if (texto) coletadas.push(montar(a, 'anot-' + a.id, texto, trecho ? comentario : ''));
+        });
+      } catch (e) { console.warn('Citações (anotações) não carregadas:', e); }
+      const vistas = new Set();
+      citacoes = coletadas
+        .filter((c) => {
+          const chave = normalizar(c.livroTitulo) + '|' + normalizar(c.trecho);
+          if (vistas.has(chave)) return false;
+          vistas.add(chave);
+          return true;
         })
         .sort((a, b) => ((b.ano === ano ? 1 : 0) - (a.ano === ano ? 1 : 0)) ||
           String(b.data).localeCompare(String(a.data)));
-    } catch (e) { console.warn('Citações da retrospectiva não carregadas:', e); }
+    }
 
     // Conquistas: conta pela data registrada. Reconhecimentos retroativos
     // podem concentrar datas no ano em que o sistema passou a registrar;
