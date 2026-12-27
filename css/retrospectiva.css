@@ -257,7 +257,7 @@
 .retro-formato-feed.retro-ajuste-1 .retro-ano { font-size: 36px; }
 .retro-cartao.retro-ajuste-2 .retro-comparacao { display: none; }
 .retro-cartao.retro-ajuste-2 .retro-meses { display: none; }
-.retro-cartao.retro-ajuste-2 .retro-destaque-valor { -webkit-line-clamp: 1; }
+.retro-cartao.retro-ajuste-2 .retro-destaque-valor:not(.retro-destaque-valor-longo) { -webkit-line-clamp: 1; }
 .retro-cartao.retro-ajuste-3 .retro-conquistas { display: none; }
 .retro-cartao.retro-ajuste-3 .retro-capa-grade { max-height: 46px; }
 .retro-formato-stories.retro-ajuste-3 .retro-ano { font-size: 46px; }
@@ -294,3 +294,19 @@
   text-align: center; color: var(--text-secondary);
   font-size: 0.88rem; margin: 0.55rem 0 0;
 }
+
+/* Seletor da citação favorita (modo vídeo) */
+.retro-citacao-campo { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.85rem; }
+.retro-citacao-rotulo { font-weight: 600; font-size: 0.9rem; color: var(--text-primary); }
+.retro-citacao-busca, .retro-citacao-select {
+  min-height: 44px; padding: 0.5rem 0.75rem; font-size: 16px; width: 100%;
+  border-radius: var(--radius, 10px); border: 1px solid var(--border-color);
+  background: var(--bg-card); color: var(--text-primary);
+}
+.retro-citacao-aviso { color: var(--text-secondary); font-size: 0.85rem; margin: 0; }
+.retro-citacao-vazio { color: var(--text-secondary); font-size: 0.88rem; margin: 0; }
+
+/* Destaque com empate no cartaz: todos os nomes, fonte menor e mais
+   linhas — nunca cortar um dos empatados. */
+.retro-destaque-valor-longo { font-size: 11.5px; -webkit-line-clamp: 4; }
+.retro-cartao.retro-ajuste-2 .retro-destaque-valor-longo { -webkit-line-clamp: 3; }

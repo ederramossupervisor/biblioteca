@@ -1954,8 +1954,20 @@ const API = (() => {
       if (genero) generosCont[genero] = (generosCont[genero] || 0) + 1;
       if (autor) autoresCont[autor] = (autoresCont[autor] || 0) + 1;
     });
-    const generoOrdenado = Object.entries(generosCont).sort((a, b) => b[1] - a[1])[0];
-    const autorOrdenado = Object.entries(autoresCont).sort((a, b) => b[1] - a[1])[0];
+    // Topo com empate: se dois ou mais autores/gêneros dividem a maior
+    // contagem, todos aparecem (pedido do Eder em 27/12/2026 — Agatha
+    // Christie empatava em 4 livros e só ela era mostrada). `nome` segue
+    // sendo o primeiro, para quem só lê o campo antigo.
+    const topoComEmpate = (cont) => {
+      const entradas = Object.entries(cont);
+      if (!entradas.length) return null;
+      const maior = Math.max(...entradas.map(([, n]) => n));
+      const empatados = entradas.filter(([, n]) => n === maior).map(([nome]) => nome)
+        .sort((a, b) => a.localeCompare(b, 'pt-BR'));
+      return { nome: empatados[0], count: maior, empatados };
+    };
+    const generoTop = topoComEmpate(generosCont);
+    const autorTop = topoComEmpate(autoresCont);
 
     const resumoLivro = (l) => l ? {
       titulo: l.titulo, autor: l.autor, capa: l.capa || '', numPag: l.numPag,
@@ -2056,6 +2068,37 @@ const API = (() => {
       }
     }
 
+    // Citações anotadas por ele, para o seletor de "citação favorita"
+    // do vídeo da retrospectiva. Só leitura; livro/autor/capa vêm do
+    // cadastro pelo livro_id (obra em volumes mostra o nome da obra).
+    // As do ano selecionado vêm primeiro; dentro de cada grupo, da mais
+    // recente para a mais antiga. Sem tabela ou sem citação, lista vazia
+    // e a cena simplesmente não entra.
+    let citacoes = [];
+    try {
+      const citRaw = await todos('citacoes', 'id,livro_id,trecho,pagina,comentario,data');
+      citacoes = (citRaw || [])
+        .filter((c) => (c.trecho || '').toString().trim())
+        .map((c) => {
+          const grupo = c.livro_id ? grupoDoLivro(livroPorId[c.livro_id]) : null;
+          const d = c.data ? parseDataLocal(c.data) : null;
+          const dataValida = d && !isNaN(d.getTime()) ? d : null;
+          return {
+            id: c.id,
+            trecho: c.trecho.toString().trim(),
+            pagina: (c.pagina || '').toString().trim(),
+            comentario: (c.comentario || '').toString().trim(),
+            data: dataValida ? formatDataLocal(dataValida) : '',
+            ano: dataValida ? dataValida.getFullYear() : null,
+            livroTitulo: grupo ? grupo.titulo : '',
+            autor: grupo ? grupo.autor : '',
+            capa: grupo ? grupo.capa : ''
+          };
+        })
+        .sort((a, b) => ((b.ano === ano ? 1 : 0) - (a.ano === ano ? 1 : 0)) ||
+          String(b.data).localeCompare(String(a.data)));
+    } catch (e) { console.warn('Citações da retrospectiva não carregadas:', e); }
+
     // Conquistas: conta pela data registrada. Reconhecimentos retroativos
     // podem concentrar datas no ano em que o sistema passou a registrar;
     // o destaque é a de maior "patamar" dentro da própria métrica.
@@ -2117,8 +2160,9 @@ const API = (() => {
       ano, nomeLeitor, marca,
       livrosFinalizados: concluidosAno.length, paginasLidas,
       horasLidas: (minutosAno / 60).toFixed(1), minutosAno, diasComLeitura, velocidadeMedia,
-      generoTop: generoOrdenado ? { nome: generoOrdenado[0], count: generoOrdenado[1] } : null,
-      autorTop: autorOrdenado ? { nome: autorOrdenado[0], count: autorOrdenado[1] } : null,
+      generoTop,
+      autorTop,
+      citacoes,
       capas: concluidosAno.flatMap((l) => (l.capas && l.capas.length)
         ? l.capas.map((c) => ({ titulo: c.titulo || l.titulo, capa: c.capa || '' }))
         : [{ titulo: l.titulo, capa: l.capa || '' }]),

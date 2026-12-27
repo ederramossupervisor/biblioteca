@@ -20,6 +20,7 @@ const Retrospectiva = (() => {
   let modoAtual = 'cartaz'; // 'cartaz' (imagem) ou 'video' (animado)
   let resumoAtual = null;
   let nomeAtual = ''; // nome no cartaz/vídeo (editável no modal, lembrado no aparelho)
+  let citacaoIdAtual = null; // citação favorita escolhida p/ o ano (lembrada no aparelho)
   const cacheCapasProxy = new Map(); // url -> dataUrl (ou null)
   const cacheImagensVideo = new Map(); // url da capa -> HTMLImageElement (ou null)
   const estadoVideo = {
@@ -91,6 +92,8 @@ const Retrospectiva = (() => {
       const resumo = await API.enviar({ acao: 'resumoAno', ano });
       if (!resumo || resumo.erro) throw new Error('Resposta inválida da API');
       resumoAtual = resumo;
+      citacaoIdAtual = null; // a escolha é lembrada por ano
+      carregarCitacaoEscolhida(resumo.ano);
       renderizar(resumo);
     } catch (e) {
       console.warn('Falha ao montar retrospectiva:', e);
@@ -128,6 +131,55 @@ const Retrospectiva = (() => {
   const fmt = (n) => Math.round(Number(n) || 0).toLocaleString('pt-BR');
   const fmt1 = (n) => (Number(n) || 0).toFixed(1).replace('.', ',');
   const MESES_CURTOS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+
+  // Empate no topo (autores/gêneros do ano): todos os empatados
+  // aparecem, não só o primeiro da lista (pedido do Eder em 27/12/2026).
+  function nomesDoTopo(top) {
+    if (!top) return [];
+    const nomes = Array.isArray(top.empatados) && top.empatados.length
+      ? top.empatados : [top.nome];
+    return nomes.map(limpo).filter(Boolean);
+  }
+  function juntarNomes(nomes) {
+    if (nomes.length <= 1) return nomes[0] || '';
+    return nomes.slice(0, -1).join(', ') + ' e ' + nomes[nomes.length - 1];
+  }
+  function detalheTopo(top) {
+    const n = top ? top.count : 0;
+    const livros = n + (n === 1 ? ' livro' : ' livros');
+    return nomesDoTopo(top).length > 1 ? livros + ' cada' : livros;
+  }
+
+  // Citação favorita do vídeo: escolhida por ele entre as citações que
+  // anotou, lembrada no aparelho por ano. Sem escolha (ou citação
+  // apagada depois), a cena simplesmente não entra.
+  function chaveCitacao(ano) { return 'retro-citacao-favorita-' + ano; }
+  function carregarCitacaoEscolhida(ano) {
+    try { citacaoIdAtual = localStorage.getItem(chaveCitacao(ano)) || null; }
+    catch (e) { citacaoIdAtual = null; }
+    return citacaoIdAtual;
+  }
+  function salvarCitacaoEscolhida(ano, id) {
+    citacaoIdAtual = id || null;
+    try {
+      if (id) localStorage.setItem(chaveCitacao(ano), id);
+      else localStorage.removeItem(chaveCitacao(ano));
+    } catch (e) { /* sem memória local, vale só nesta abertura */ }
+  }
+  function citacaoEscolhida(resumo) {
+    if (!resumo || !Array.isArray(resumo.citacoes)) return null;
+    if (citacaoIdAtual === null) carregarCitacaoEscolhida(resumo.ano);
+    if (!citacaoIdAtual) return null;
+    return resumo.citacoes.find((c) => String(c.id) === String(citacaoIdAtual)) || null;
+  }
+  // Duração da cena proporcional ao tamanho do texto: 4–6s.
+  function duracaoCitacao(citacao) {
+    const palavras = limpo(citacao && citacao.trecho).split(' ').filter(Boolean).length;
+    return Math.max(4, Math.min(6, 3.6 + palavras / 16));
+  }
+  function citacaoLonga(citacao) {
+    return limpo(citacao && citacao.trecho).length > 420;
+  }
 
   // ---------- Plano de layout: nada pode ser cortado ----------
   // Cada formato tem altura fixa. Antes, o cartaz empilhava todas as
@@ -322,15 +374,25 @@ const Retrospectiva = (() => {
       itens.push({ rotulo: 'Leitura mais rápida', valor: limpo(resumo.leituraMaisRapida.titulo), detalhe: fmt1(resumo.leituraMaisRapida.velocidade) + ' pág/h' });
     }
     if (resumo.autorTop) {
-      itens.push({ rotulo: 'Autor do ano', valor: limpo(resumo.autorTop.nome), detalhe: resumo.autorTop.count + (resumo.autorTop.count === 1 ? ' livro' : ' livros') });
+      const nomes = nomesDoTopo(resumo.autorTop);
+      itens.push({
+        rotulo: nomes.length > 1 ? 'Autores do ano' : 'Autor do ano',
+        valor: juntarNomes(nomes), detalhe: detalheTopo(resumo.autorTop),
+        longo: nomes.length > 1
+      });
     }
     if (resumo.generoTop) {
-      itens.push({ rotulo: 'Gênero favorito', valor: limpo(resumo.generoTop.nome), detalhe: resumo.generoTop.count + (resumo.generoTop.count === 1 ? ' livro' : ' livros') });
+      const nomes = nomesDoTopo(resumo.generoTop);
+      itens.push({
+        rotulo: nomes.length > 1 ? 'Gêneros favoritos' : 'Gênero favorito',
+        valor: juntarNomes(nomes), detalhe: detalheTopo(resumo.generoTop),
+        longo: nomes.length > 1
+      });
     }
     if (!itens.length) return '';
     return '<div class="retro-destaques">' + itens.map((item) =>
       '<div class="retro-destaque-item"><span class="retro-destaque-rotulo">' + esc(item.rotulo) + '</span>' +
-      '<strong class="retro-destaque-valor">' + esc(item.valor) + '</strong>' +
+      '<strong class="retro-destaque-valor' + (item.longo ? ' retro-destaque-valor-longo' : '') + '">' + esc(item.valor) + '</strong>' +
       '<span class="retro-destaque-detalhe">' + esc(item.detalhe) + '</span></div>').join('') + '</div>';
   }
 
@@ -610,7 +672,8 @@ const Retrospectiva = (() => {
     'quinta-feira', 'sexta-feira', 'sábado'];
 
   // Monta a lista de cenas que os dados sustentam, na ordem do vídeo.
-  function montarCenas(resumo) {
+  function montarCenas(resumo, citacao) {
+    if (citacao === undefined) citacao = citacaoEscolhida(resumo);
     if (!resumo) return [];
     const vazio = !resumo.livrosFinalizados && !resumo.paginasLidas && !resumo.diasComLeitura;
     if (vazio) return [];
@@ -630,6 +693,9 @@ const Retrospectiva = (() => {
     if (temRitmo) cenas.push({ id: 'ritmo', titulo: 'Seu ritmo', duracao: 4 });
     if (resumo.autorTop || resumo.generoTop) cenas.push({ id: 'autorGenero', titulo: 'Autor e gênero do ano', duracao: 3 });
     if (resumo.conquistas && resumo.conquistas.noAno) cenas.push({ id: 'conquistas', titulo: 'Conquistas', duracao: 3.5 });
+    if (citacao && limpo(citacao.trecho)) {
+      cenas.push({ id: 'citacao', titulo: 'Sua citação favorita', duracao: duracaoCitacao(citacao) });
+    }
     cenas.push({ id: 'fecho', titulo: 'Fecho', duracao: 4 });
     let inicio = 0;
     cenas.forEach((cena) => { cena.inicio = inicio; inicio += cena.duracao; });
@@ -733,11 +799,18 @@ const Retrospectiva = (() => {
     let linhas = [];
     while (true) {
       ctx.font = fonteVideo(tamanho, op.peso, op.display, op.estilo);
-      linhas = quebrarTexto(ctx, texto, maxLargura, maxLinhas);
+      // Com exigirLinhas, mede sem truncar: se passar do nº de linhas,
+      // a fonte diminui em vez de cortar o texto com reticências.
+      linhas = quebrarTexto(ctx, texto, maxLargura, op.exigirLinhas ? 0 : maxLinhas);
       const cabeLargura = linhas.every((l) => ctx.measureText(l).width <= maxLargura);
       const cabeLinhas = !op.exigirLinhas || linhas.length <= maxLinhas;
       if ((cabeLargura && cabeLinhas) || tamanho <= minimo) break;
       tamanho -= 4;
+    }
+    if (op.exigirLinhas && linhas.length > maxLinhas) {
+      // No tamanho mínimo ainda não coube: mantém todas as linhas (o
+      // bloco cresce) em vez de cortar — quem chama reserva o espaço.
+      ctx.font = fonteVideo(tamanho, op.peso, op.display, op.estilo);
     }
     const alturaLinha = Math.round(tamanho * (op.alturaLinha || 1.18));
     ctx.save();
@@ -1097,15 +1170,19 @@ const Retrospectiva = (() => {
     tituloCena(ctx, 'Retrospectiva ' + resumo.ano, 'Quem dominou o ano', local);
     const itens = [];
     if (resumo.autorTop) {
+      const nomes = nomesDoTopo(resumo.autorTop);
       itens.push({
-        rotulo: 'Autor do ano', valor: limpo(resumo.autorTop.nome),
-        detalhe: resumo.autorTop.count + (resumo.autorTop.count === 1 ? ' livro' : ' livros')
+        rotulo: nomes.length > 1 ? 'Autores do ano' : 'Autor do ano',
+        valor: juntarNomes(nomes), detalhe: detalheTopo(resumo.autorTop),
+        qtdNomes: nomes.length
       });
     }
     if (resumo.generoTop) {
+      const nomes = nomesDoTopo(resumo.generoTop);
       itens.push({
-        rotulo: 'Gênero favorito', valor: limpo(resumo.generoTop.nome),
-        detalhe: resumo.generoTop.count + (resumo.generoTop.count === 1 ? ' livro' : ' livros')
+        rotulo: nomes.length > 1 ? 'Gêneros favoritos' : 'Gênero favorito',
+        valor: juntarNomes(nomes), detalhe: detalheTopo(resumo.generoTop),
+        qtdNomes: nomes.length
       });
     }
     itens.forEach((item, i) => {
@@ -1116,9 +1193,14 @@ const Retrospectiva = (() => {
         tamanho: 34, minimo: 28, peso: 700, cor: CORES_VIDEO.textoFraco,
         maxLargura: 780, maxLinhas: 1, alpha: p
       });
-      desenharTexto(ctx, item.valor, 540, y + 130, {
-        tamanho: 76, minimo: 42, peso: 600, display: true,
-        maxLargura: 780, maxLinhas: 2, alpha: p
+      // Empate: fonte menor e mais linhas para todos os nomes caberem
+      // inteiros no cartão, sem cortar nenhum.
+      const tamanhoValor = item.qtdNomes >= 4 ? 46 : item.qtdNomes === 3 ? 54
+        : item.qtdNomes === 2 ? 64 : 76;
+      desenharTexto(ctx, item.valor, 540, y + (item.qtdNomes > 1 ? 118 : 130), {
+        tamanho: tamanhoValor, minimo: 34, peso: 600, display: true,
+        maxLargura: 780, maxLinhas: item.qtdNomes > 1 ? 3 : 2,
+        exigirLinhas: item.qtdNomes > 1, alpha: p
       });
       desenharTexto(ctx, item.detalhe, 540, y + 330, {
         tamanho: 44, minimo: 34, cor: CORES_VIDEO.dourado, peso: 700,
@@ -1163,6 +1245,103 @@ const Retrospectiva = (() => {
         desenharTexto(ctx, limpo(c.destaque.descricao), 540, y + 14, {
           tamanho: 40, minimo: 30, cor: CORES_VIDEO.textoSuave,
           maxLargura: 780, maxLinhas: 2, alpha: pc
+        });
+      }
+    }
+  }
+
+  // Quebra o texto sem truncar nunca: palavra maior que a largura é
+  // partida por caracteres. A citação aparece inteira, sempre.
+  function quebrarTextoCompleto(ctx, texto, maxLargura) {
+    const palavras = String(texto || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+    const linhas = [];
+    let atual = '';
+    const empurrar = () => { if (atual) { linhas.push(atual); atual = ''; } };
+    palavras.forEach((palavra) => {
+      let resto = palavra;
+      while (ctx.measureText(resto).width > maxLargura && resto.length > 1) {
+        empurrar();
+        let corte = resto.length - 1;
+        while (corte > 1 && ctx.measureText(resto.slice(0, corte)).width > maxLargura) corte--;
+        linhas.push(resto.slice(0, corte));
+        resto = resto.slice(corte);
+      }
+      const tentativa = atual ? atual + ' ' + resto : resto;
+      if (ctx.measureText(tentativa).width <= maxLargura || !atual) atual = tentativa;
+      else { empurrar(); atual = resto; }
+    });
+    empurrar();
+    return linhas;
+  }
+
+  // Maior fonte (64→30) em que a citação inteira cabe na área dada.
+  function planejarCitacao(ctx, texto, maxLargura, maxAltura) {
+    for (let tamanho = 64; tamanho >= 30; tamanho -= 2) {
+      ctx.font = fonteVideo(tamanho, 500, true, 'italic');
+      const linhas = quebrarTextoCompleto(ctx, texto, maxLargura);
+      const alturaLinha = Math.round(tamanho * 1.34);
+      if (linhas.length * alturaLinha <= maxAltura) {
+        return { tamanho, linhas, alturaLinha, altura: linhas.length * alturaLinha };
+      }
+    }
+    ctx.font = fonteVideo(30, 500, true, 'italic');
+    const linhas = quebrarTextoCompleto(ctx, texto, maxLargura);
+    const alturaLinha = Math.round(30 * 1.34);
+    return { tamanho: 30, linhas, alturaLinha, altura: linhas.length * alturaLinha };
+  }
+
+  function cenaCitacao(ctx, resumo, local, contexto) {
+    const citacao = contexto.citacao;
+    if (!citacao) return;
+    tituloCena(ctx, 'Retrospectiva ' + resumo.ano, 'Sua citação favorita', local);
+    let p = entrada(local, 0.2, 0.7);
+    desenharTexto(ctx, '“', 540, 400 + (1 - p) * 20, {
+      tamanho: 170, minimo: 120, peso: 700, display: true,
+      cor: CORES_VIDEO.dourado, maxLargura: 300, maxLinhas: 1, alpha: p
+    });
+    const texto = limpo(citacao.trecho);
+    const areaTopo = 620;
+    const areaAltura = 760; // até ~1380, antes do cartão de atribuição
+    const plano = planejarCitacao(ctx, texto, 880, areaAltura);
+    const yInicio = areaTopo + Math.max(0, (areaAltura - plano.altura) / 2);
+    p = entrada(local, 0.45, 0.9);
+    ctx.save();
+    ctx.globalAlpha *= p;
+    ctx.font = fonteVideo(plano.tamanho, 500, true, 'italic');
+    ctx.fillStyle = CORES_VIDEO.texto;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    plano.linhas.forEach((linha, i) => {
+      ctx.fillText(linha, 540, yInicio + (1 - p) * 24 + i * plano.alturaLinha);
+    });
+    ctx.restore();
+    // Atribuição: capa pequena + livro/autor/página, se registrados.
+    const pc = entrada(local, 1.1, 0.7);
+    const temLivro = !!(limpo(citacao.livroTitulo) || limpo(citacao.autor));
+    if (temLivro) {
+      cartaoVideo(ctx, 140, 1440, 800, 270, pc);
+      const comCapa = !!citacao.capa;
+      if (comCapa) {
+        desenharCapa(ctx, { titulo: citacao.livroTitulo, capa: citacao.capa },
+          180, 1475, 133, 200, pc, contexto.imagens);
+      }
+      const xTexto = comCapa ? 350 : 540;
+      const alinhamento = comCapa ? 'left' : 'center';
+      const larguraTexto = comCapa ? 550 : 720;
+      let y = 1485;
+      if (limpo(citacao.livroTitulo)) {
+        y = desenharTexto(ctx, limpo(citacao.livroTitulo), xTexto, y, {
+          tamanho: 48, minimo: 32, peso: 600, display: true,
+          maxLargura: larguraTexto, maxLinhas: 2, alinhamento, alpha: pc
+        });
+      }
+      const detalhe = [limpo(citacao.autor),
+        limpo(citacao.pagina) ? 'pág. ' + limpo(citacao.pagina) : '']
+        .filter(Boolean).join(' · ');
+      if (detalhe) {
+        desenharTexto(ctx, detalhe, xTexto, y + 10, {
+          tamanho: 40, minimo: 30, cor: CORES_VIDEO.textoFraco,
+          maxLargura: larguraTexto, maxLinhas: 1, alinhamento, alpha: pc
         });
       }
     }
@@ -1231,7 +1410,8 @@ const Retrospectiva = (() => {
     abertura: cenaAbertura, numeros: cenaNumeros, mosaico: cenaMosaico,
     livroDoAno: cenaLivroDoAno, livroMaisTempo: cenaLivroMaisTempo,
     diaRecorde: cenaDiaRecorde, ritmo: cenaRitmo,
-    autorGenero: cenaAutorGenero, conquistas: cenaConquistas, fecho: cenaFecho
+    autorGenero: cenaAutorGenero, conquistas: cenaConquistas,
+    citacao: cenaCitacao, fecho: cenaFecho
   };
 
   // Desenha um quadro completo do vídeo no instante `tempo` (segundos).
@@ -1240,7 +1420,8 @@ const Retrospectiva = (() => {
     contexto = contexto || {};
     contexto = {
       nome: limpo(contexto.nome), marca: limpo(contexto.marca) || marcaDe(resumo),
-      imagens: contexto.imagens || new Map(), logo: contexto.logo || null
+      imagens: contexto.imagens || new Map(), logo: contexto.logo || null,
+      citacao: contexto.citacao === undefined ? citacaoEscolhida(resumo) : contexto.citacao
     };
     // Fundo na identidade do cartaz (musgo + papel), igual nos dois temas.
     const fundo = ctx.createLinearGradient(0, 0, 0, VIDEO.altura);
@@ -1308,23 +1489,77 @@ const Retrospectiva = (() => {
       nome: limpo(nomeAtual) || limpo(resumoAtual && resumoAtual.nomeLeitor),
       marca: marcaDe(resumoAtual),
       imagens: cacheImagensVideo,
-      logo: estadoVideo.logo
+      logo: estadoVideo.logo,
+      citacao: citacaoEscolhida(resumoAtual)
     };
+  }
+
+  function avisoVideo(cenas) {
+    const duracao = Math.round(duracaoTotal(cenas));
+    const formato = formatoVideoAtual();
+    if (!formato) {
+      return 'Este navegador não grava vídeo aqui dentro. Você ainda pode baixar os cartões como imagens numeradas e postar em sequência nos stories.';
+    }
+    if (formato.extensao === 'mp4') {
+      return 'Vídeo de ' + duracao + 's em MP4 (1080×1920), pronto para stories. Sem música — você adiciona no Instagram. Durante a geração, deixe esta tela aberta.';
+    }
+    return 'Vídeo de ' + duracao + 's em WebM (1080×1920): este navegador não grava MP4, e alguns apps preferem MP4. Se o Instagram recusar, baixe os cartões como imagens numeradas e poste em sequência. Sem música — você adiciona no Instagram. Durante a geração, deixe esta tela aberta.';
+  }
+
+  function rotuloCitacao(citacao) {
+    const trecho = limpo(citacao.trecho);
+    const curto = trecho.length > 90 ? trecho.slice(0, 90).trimEnd() + '…' : trecho;
+    const livro = limpo(citacao.livroTitulo);
+    return '“' + curto + '”' + (livro ? ' — ' + livro : '');
+  }
+
+  function opcoesCitacaoHtml(resumo, busca) {
+    const termo = limpo(busca).toLowerCase();
+    const citacoes = (Array.isArray(resumo.citacoes) ? resumo.citacoes : [])
+      .filter((c) => !termo ||
+        (limpo(c.trecho) + ' ' + limpo(c.livroTitulo) + ' ' + limpo(c.autor))
+          .toLowerCase().includes(termo));
+    const escolhida = citacaoEscolhida(resumo);
+    let html = '<option value="">Sem citação</option>';
+    const grupo = (rotulo, lista) => {
+      if (!lista.length) return '';
+      return '<optgroup label="' + esc(rotulo) + '">' + lista.map((c) =>
+        '<option value="' + esc(c.id) + '"' +
+        (escolhida && String(c.id) === String(escolhida.id) ? ' selected' : '') +
+        '>' + esc(rotuloCitacao(c)) + '</option>').join('') + '</optgroup>';
+    };
+    html += grupo('Citações de ' + resumo.ano, citacoes.filter((c) => c.ano === resumo.ano));
+    html += grupo('De outros anos', citacoes.filter((c) => c.ano !== resumo.ano));
+    if (termo && !citacoes.length) {
+      html += '<option value="" disabled>Nenhuma citação encontrada</option>';
+    }
+    return html;
+  }
+
+  function seletorCitacaoHtml(resumo) {
+    const citacoes = Array.isArray(resumo.citacoes) ? resumo.citacoes : [];
+    if (!citacoes.length) {
+      return '<div class="retro-citacao-campo"><span class="retro-citacao-rotulo">Citação favorita</span>' +
+        '<p class="retro-citacao-vazio">Você ainda não anotou citações. Quando anotar, dá para escolher uma para entrar no vídeo.</p></div>';
+    }
+    const escolhida = citacaoEscolhida(resumo);
+    return '<div class="retro-citacao-campo">' +
+      '<label class="retro-citacao-rotulo" for="retro-citacao-select">Citação favorita</label>' +
+      (citacoes.length > 8
+        ? '<input type="search" id="retro-citacao-busca" class="retro-citacao-busca" ' +
+          'placeholder="Buscar nas suas citações" aria-label="Buscar nas suas citações">'
+        : '') +
+      '<select id="retro-citacao-select" class="retro-citacao-select">' +
+      opcoesCitacaoHtml(resumo, '') + '</select>' +
+      '<p class="retro-citacao-aviso" id="retro-citacao-aviso"' +
+      (escolhida && citacaoLonga(escolhida) ? '' : ' hidden') +
+      '>Citação longa: a fonte diminui para ela caber inteira no vídeo.</p></div>';
   }
 
   function videoHtml(resumo) {
     const cenas = montarCenas(resumo);
-    const duracao = Math.round(duracaoTotal(cenas));
-    const formato = formatoVideoAtual();
-    let aviso;
-    if (!formato) {
-      aviso = 'Este navegador não grava vídeo aqui dentro. Você ainda pode baixar os cartões como imagens numeradas e postar em sequência nos stories.';
-    } else if (formato.extensao === 'mp4') {
-      aviso = 'Vídeo de ' + duracao + 's em MP4 (1080×1920), pronto para stories. Sem música — você adiciona no Instagram. Durante a geração, deixe esta tela aberta.';
-    } else {
-      aviso = 'Vídeo de ' + duracao + 's em WebM (1080×1920): este navegador não grava MP4, e alguns apps preferem MP4. Se o Instagram recusar, baixe os cartões como imagens numeradas e poste em sequência. Sem música — você adiciona no Instagram. Durante a geração, deixe esta tela aberta.';
-    }
-    return '<div class="retro-video-wrap">' +
+    return seletorCitacaoHtml(resumo) +
+      '<div class="retro-video-wrap">' +
       '<canvas id="retro-video-canvas" class="retro-video-canvas" width="' + VIDEO.largura +
       '" height="' + VIDEO.altura + '" aria-label="Prévia do vídeo da retrospectiva"></canvas></div>' +
       '<div class="retro-video-controles">' +
@@ -1333,7 +1568,7 @@ const Retrospectiva = (() => {
       '<button type="button" class="retro-video-btn" id="retro-video-proximo" aria-label="Próxima cena"><i class="fas fa-forward-step"></i></button>' +
       '</div>' +
       '<p class="retro-video-cena" id="retro-video-cena"></p>' +
-      '<p class="retro-ajuda">' + esc(aviso) + '</p>' +
+      '<p class="retro-ajuda" id="retro-video-aviso">' + esc(avisoVideo(cenas)) + '</p>' +
       '<button type="button" class="btn btn-outline-secondary w-100 mt-2" id="retro-baixar-cartoes">' +
       '<i class="fas fa-images"></i> Baixar cartões como imagens</button>';
   }
@@ -1357,7 +1592,8 @@ const Retrospectiva = (() => {
         : '<i class="fas fa-play"></i> ' + (noFim && estadoVideo.tempo > 0 ? 'Assistir de novo' : 'Assistir');
       play.disabled = estadoVideo.gravando;
     }
-    ['retro-video-anterior', 'retro-video-proximo', 'retro-baixar-cartoes'].forEach((id) => {
+    ['retro-video-anterior', 'retro-video-proximo', 'retro-baixar-cartoes',
+      'retro-citacao-select', 'retro-citacao-busca'].forEach((id) => {
       const b = document.getElementById(id);
       if (b) b.disabled = estadoVideo.gravando;
     });
@@ -1457,6 +1693,34 @@ const Retrospectiva = (() => {
     if (proximo) proximo.addEventListener('click', () => irParaCena(1));
     const cartoes = document.getElementById('retro-baixar-cartoes');
     if (cartoes) cartoes.addEventListener('click', baixarCartoesImagens);
+    const seletorCitacao = document.getElementById('retro-citacao-select');
+    if (seletorCitacao) {
+      seletorCitacao.addEventListener('change', () => {
+        salvarCitacaoEscolhida(resumo.ano, seletorCitacao.value || null);
+        const escolhida = citacaoEscolhida(resumo);
+        const aviso = document.getElementById('retro-citacao-aviso');
+        if (aviso) aviso.hidden = !(escolhida && citacaoLonga(escolhida));
+        estadoVideo.cenas = montarCenas(resumo);
+        estadoVideo.tempo = Math.min(estadoVideo.tempo,
+          Math.max(0, duracaoTotal(estadoVideo.cenas) - 0.01));
+        if (estadoVideo.tocando) {
+          estadoVideo.tempoBase = estadoVideo.tempo;
+          estadoVideo.inicioRelogio = performance.now();
+        }
+        const avisoVideoEl = document.getElementById('retro-video-aviso');
+        if (avisoVideoEl) avisoVideoEl.textContent = avisoVideo(estadoVideo.cenas);
+        desenharPreviaVideo();
+        prepararCapasVideo(resumo).then(() => {
+          if (modoAtual === 'video') desenharPreviaVideo();
+        });
+      });
+    }
+    const buscaCitacao = document.getElementById('retro-citacao-busca');
+    if (buscaCitacao && seletorCitacao) {
+      buscaCitacao.addEventListener('input', () => {
+        seletorCitacao.innerHTML = opcoesCitacaoHtml(resumo, buscaCitacao.value);
+      });
+    }
     desenharPreviaVideo();
     // Capas e logo carregam em segundo plano; a prévia redesenha com elas.
     prepararCapasVideo(resumo).then(() => {
@@ -1477,7 +1741,8 @@ const Retrospectiva = (() => {
   function urlsCapasVideo(resumo) {
     const urls = new Set();
     (resumo.capas || []).forEach((c) => { if (c && c.capa) urls.add(c.capa); });
-    [resumo.livroDoAno, resumo.livroMaisTempo, resumo.diaRecorde && resumo.diaRecorde.livro]
+    [resumo.livroDoAno, resumo.livroMaisTempo, resumo.diaRecorde && resumo.diaRecorde.livro,
+      citacaoEscolhida(resumo)]
       .forEach((livro) => { if (livro && livro.capa) urls.add(livro.capa); });
     return Array.from(urls);
   }
@@ -1668,5 +1933,6 @@ const Retrospectiva = (() => {
   }
 
   return { init, _formatos: FORMATOS, _planejarLayout: planejarLayout, _cartaoHtml: cartaoHtml, _ajustarParaCaber: ajustarParaCaber,
-    _video: { VIDEO, montarCenas, duracaoTotal, cenaEm, escolherMimeVideo, desenharQuadro, comparacoesTexto } };
+    _video: { VIDEO, montarCenas, duracaoTotal, cenaEm, escolherMimeVideo, desenharQuadro, comparacoesTexto,
+      duracaoCitacao, citacaoLonga, planejarCitacao, quebrarTextoCompleto, nomesDoTopo, juntarNomes, detalheTopo } };
 })();
