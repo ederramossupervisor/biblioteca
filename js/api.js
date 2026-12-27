@@ -2099,6 +2099,7 @@ const API = (() => {
           comentario: comentario || '',
           data: dataValida ? formatDataLocal(dataValida) : '',
           ano: dataValida ? dataValida.getFullYear() : null,
+          mes: dataValida ? dataValida.getMonth() + 1 : null,
           livroTitulo: grupo ? grupo.titulo : '',
           autor: grupo ? grupo.autor : '',
           capa: grupo ? grupo.capa : ''
@@ -2192,7 +2193,7 @@ const API = (() => {
 
     const paginasLidas = await _paginasLidasNoAno(ano);
     return {
-      ano, nomeLeitor, marca,
+      periodo: 'ano', ano, nomeLeitor, marca,
       livrosFinalizados: concluidosAno.length, paginasLidas,
       horasLidas: (minutosAno / 60).toFixed(1), minutosAno, diasComLeitura, velocidadeMedia,
       generoTop,
@@ -2207,6 +2208,435 @@ const API = (() => {
       livroMaisTempo,
       diaRecorde,
       ritmo: { paginasPorMes, melhorMes, maiorSequencia },
+      conquistas
+    };
+  }
+
+
+  // Retrospectiva do mês (vídeo para stories, pedido do Eder em
+  // 27/12/2026): mesmo espírito do resumo do ano, recortado por mês.
+  // mes vai de 1 a 12. Só leitura, nada é gravado. Cena sem dado vem
+  // null/vazia e simplesmente não entra no vídeo.
+  // Páginas do mês: sessões do mês + livros legados sem sessão
+  // concluídos no mês (mesma regra do ano, em granularidade mensal).
+  // `paginas_extra` só tem o ano registrado, sem mês — não dá para
+  // atribuir a um mês sem inventar, então fica fora do recorte mensal.
+  async function obterResumoMes(ano, mes) {
+    const hoje = new Date();
+    ano = Number(ano) || hoje.getFullYear();
+    mes = Math.max(1, Math.min(12, Number(mes) || (hoje.getMonth() + 1)));
+    const nomesMeses = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
+      'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+    const inicioMes = new Date(ano, mes - 1, 1);
+    const fimMes = new Date(ano, mes, 0); // último dia do mês
+    const anterior = mes === 1 ? { ano: ano - 1, mes: 12 } : { ano, mes: mes - 1 };
+    const ehMesCorrente = ano === hoje.getFullYear() && mes === hoje.getMonth() + 1;
+    const noMes = (d, a, m) => d && d.getFullYear() === a && d.getMonth() === m - 1;
+
+    const sessRaw = await todos('sessoes',
+      'data,tempo,paginas_lidas,livro_id,pagina_inicial,pagina_final,hora_inicio');
+    let minutosMes = 0, paginasViaSessoes = 0;
+    let minutosAnterior = 0, paginasAnteriorSessoes = 0;
+    const diasUnicos = new Set();
+    const porLivroMes = {}; // livro_id -> { minutos, paginas, sessoes } no mês
+    const porDiaMes = {}; // 'YYYY-MM-DD' -> { paginas, minutos, sessoes, porLivro }
+    const sessoesPorLivro = {}; // livro_id -> sessões de todos os tempos
+    const livrosComSessao = {};
+    // Semanas do mês em faixas de dias (1–7, 8–14, 15–21, 22–28, 29–fim):
+    // leitura direta no gráfico, sem semana parcial de calendário.
+    const faixasSemana = [[1, 7], [8, 14], [15, 21], [22, 28], [29, fimMes.getDate()]]
+      .filter(([ini]) => ini <= fimMes.getDate());
+    const paginasPorSemana = faixasSemana.map(([ini, fim]) => ({
+      rotulo: ini === fim ? String(ini) : ini + '–' + fim, paginas: 0
+    }));
+    (sessRaw || []).forEach((r) => {
+      const d = r.data ? parseDataLocal(r.data) : null;
+      if (!d || isNaN(d.getTime())) return;
+      const tempo = Number(r.tempo) || 0, paginas = Number(r.paginas_lidas) || 0;
+      if (r.livro_id) {
+        livrosComSessao[r.livro_id] = true;
+        if (!sessoesPorLivro[r.livro_id]) sessoesPorLivro[r.livro_id] = [];
+        sessoesPorLivro[r.livro_id].push({
+          data: d, hora: r.hora_inicio || '', tempo, paginas,
+          paginaFinal: Number(r.pagina_final) || 0
+        });
+      }
+      if (noMes(d, anterior.ano, anterior.mes)) {
+        minutosAnterior += tempo;
+        paginasAnteriorSessoes += paginas;
+      }
+      if (!noMes(d, ano, mes)) return;
+      minutosMes += tempo;
+      paginasViaSessoes += paginas;
+      const chaveDia = formatDataLocal(d);
+      diasUnicos.add(chaveDia);
+      const faixa = faixasSemana.findIndex(([ini, fim]) => d.getDate() >= ini && d.getDate() <= fim);
+      if (faixa >= 0) paginasPorSemana[faixa].paginas += paginas;
+      if (!porDiaMes[chaveDia]) porDiaMes[chaveDia] = { paginas: 0, minutos: 0, sessoes: 0, porLivro: {} };
+      porDiaMes[chaveDia].paginas += paginas;
+      porDiaMes[chaveDia].minutos += tempo;
+      porDiaMes[chaveDia].sessoes += 1;
+      if (r.livro_id) {
+        if (!porLivroMes[r.livro_id]) porLivroMes[r.livro_id] = { minutos: 0, paginas: 0, sessoes: 0 };
+        porLivroMes[r.livro_id].minutos += tempo;
+        porLivroMes[r.livro_id].paginas += paginas;
+        porLivroMes[r.livro_id].sessoes += 1;
+        const doDia = porDiaMes[chaveDia].porLivro;
+        if (!doDia[r.livro_id]) doDia[r.livro_id] = { paginas: 0, minutos: 0 };
+        doDia[r.livro_id].paginas += paginas;
+        doDia[r.livro_id].minutos += tempo;
+      }
+    });
+    Object.values(sessoesPorLivro).forEach((lista) => lista.sort((a, b) =>
+      (a.data - b.data) || String(a.hora).localeCompare(String(b.hora))));
+    const diasComLeitura = diasUnicos.size;
+    const velocidadeMedia = minutosMes > 0
+      ? Math.round((paginasViaSessoes / (minutosMes / 60)) * 10) / 10 : 0;
+
+    // Maior sequência de dias seguidos com leitura dentro do mês
+    // (não estende para o mês vizinho: é a sequência daquele mês).
+    const diasOrdenados = Array.from(diasUnicos).sort();
+    let maiorSequencia = diasOrdenados.length ? 1 : 0, sequenciaAtual = maiorSequencia;
+    for (let i = 1; i < diasOrdenados.length; i++) {
+      const diff = Math.round((parseDataLocal(diasOrdenados[i]) - parseDataLocal(diasOrdenados[i - 1])) / 86400000);
+      sequenciaAtual = diff === 1 ? sequenciaAtual + 1 : 1;
+      if (sequenciaAtual > maiorSequencia) maiorSequencia = sequenciaAtual;
+    }
+
+    const livrosRaw = await todos('livros',
+      'id,titulo,status,data_inicio,data_termino,genero,subgenero,autor,editora,numero_paginas,paginas_lidas,paginas_anos_anteriores,nota,favorito,url_capa,imagem_capa,obra,volume_numero,volume_total');
+    const livroPorId = {};
+    (livrosRaw || []).forEach((l) => { if (l.id) livroPorId[l.id] = l; });
+
+    // Páginas legadas: livro finalizado sem nenhuma sessão conta as
+    // páginas no mês do término (igual ao ano). Mês anterior idem,
+    // para a comparação ser da mesma régua.
+    const paginasLegadasNoMes = (a, m) => (livrosRaw || []).reduce((soma, l) => {
+      if (livrosComSessao[l.id] || l.status !== 'Finalizado') return soma;
+      const termino = l.data_termino ? parseDataLocal(l.data_termino) : null;
+      if (!noMes(termino, a, m)) return soma;
+      const pagBase = Number(l.paginas_anos_anteriores) || 0;
+      const pagLivro = Math.max(0,
+        Math.max(Number(l.paginas_lidas) || 0, Number(l.numero_paginas) || 0) - pagBase);
+      return soma + pagLivro;
+    }, 0);
+    const paginasLidas = paginasViaSessoes + paginasLegadasNoMes(ano, mes);
+    const paginasAnterior = paginasAnteriorSessoes + paginasLegadasNoMes(anterior.ano, anterior.mes);
+
+    const generosCont = {}, autoresCont = {};
+    const concluidosMes = _concluidosColapsados(livrosRaw, await _ciclosPorLivro())
+      .filter((l) => noMes(l.dataTermino, ano, mes))
+      .sort((a, b) => a.dataTermino - b.dataTermino);
+    concluidosMes.forEach((l) => {
+      const genero = (l.genero || '').toString().trim();
+      const autor = (l.autor || '').toString().trim();
+      if (genero) generosCont[genero] = (generosCont[genero] || 0) + 1;
+      if (autor) autoresCont[autor] = (autoresCont[autor] || 0) + 1;
+    });
+    // Empate no topo mostra todos, como no ano (pedido do Eder).
+    const topoComEmpate = (cont) => {
+      const entradas = Object.entries(cont);
+      if (!entradas.length) return null;
+      const maior = Math.max(...entradas.map(([, n]) => n));
+      const empatados = entradas.filter(([, n]) => n === maior).map(([nome]) => nome)
+        .sort((a, b) => a.localeCompare(b, 'pt-BR'));
+      return { nome: empatados[0], count: maior, empatados };
+    };
+    const generoTop = topoComEmpate(generosCont);
+    const autorTop = topoComEmpate(autoresCont);
+
+    const resumoLivro = (l) => l ? {
+      titulo: l.titulo, autor: l.autor, capa: l.capa || '', numPag: l.numPag,
+      nota: l.nota, favorito: !!l.favorito,
+      dataTermino: l.dataTermino ? formatDataLocal(l.dataTermino) : null
+    } : null;
+    // Livro do mês: maior nota; empate decide favorito, depois o maior.
+    const comNota = concluidosMes.filter((l) => l.nota !== null && l.nota !== undefined && !isNaN(l.nota));
+    const livroDoMes = comNota.length ? comNota.slice().sort((a, b) =>
+      (b.nota - a.nota) || ((b.favorito ? 1 : 0) - (a.favorito ? 1 : 0)) || (b.numPag - a.numPag))[0] : null;
+
+    const grupoDoLivro = (l) => {
+      if (!l) return null;
+      const volume = _ehVolume(l);
+      return {
+        chave: volume ? 'obra:' + _chaveObra(l) : 'livro:' + l.id,
+        titulo: (volume ? (l.obra || l.titulo) : l.titulo || '').toString().trim(),
+        autor: (l.autor || '').toString().trim(),
+        capa: l.url_capa || l.imagem_capa || ''
+      };
+    };
+    // Livro que mais ocupou o mês: mais horas de sessão, somando os
+    // volumes da mesma obra; vale também livro ainda em andamento.
+    let livroMaisTempo = null;
+    {
+      const grupos = {};
+      Object.entries(porLivroMes).forEach(([livroId, s]) => {
+        const grupo = grupoDoLivro(livroPorId[livroId]);
+        if (!grupo || !(s.minutos > 0)) return;
+        if (!grupos[grupo.chave]) {
+          grupos[grupo.chave] = { ...grupo, minutos: 0, paginas: 0, sessoes: 0, capaMinutos: -1 };
+        }
+        const g = grupos[grupo.chave];
+        g.minutos += s.minutos;
+        g.paginas += s.paginas;
+        g.sessoes += s.sessoes;
+        if (grupo.capa && s.minutos > g.capaMinutos) { g.capa = grupo.capa; g.capaMinutos = s.minutos; }
+      });
+      const melhor = Object.values(grupos).sort((a, b) =>
+        (b.minutos - a.minutos) || (b.paginas - a.paginas))[0];
+      if (melhor) {
+        livroMaisTempo = {
+          titulo: melhor.titulo, autor: melhor.autor, capa: melhor.capa || '',
+          minutos: melhor.minutos, horas: Math.round((melhor.minutos / 60) * 10) / 10,
+          paginas: melhor.paginas, sessoes: melhor.sessoes
+        };
+      }
+    }
+    let diaRecorde = null;
+    {
+      const melhorDia = Object.entries(porDiaMes)
+        .filter(([, dia]) => dia.paginas > 0)
+        .sort((a, b) => (b[1].paginas - a[1].paginas) || (b[1].minutos - a[1].minutos))[0];
+      if (melhorDia) {
+        const [data, dia] = melhorDia;
+        const predominante = Object.entries(dia.porLivro)
+          .filter(([livroId, s]) => s.paginas > 0 && livroPorId[livroId])
+          .sort((a, b) => (b[1].paginas - a[1].paginas) || (b[1].minutos - a[1].minutos))[0];
+        let livroDoDia = null;
+        if (predominante) {
+          const grupo = grupoDoLivro(livroPorId[predominante[0]]);
+          if (grupo) {
+            livroDoDia = {
+              titulo: grupo.titulo, autor: grupo.autor, capa: grupo.capa,
+              paginas: predominante[1].paginas, minutos: predominante[1].minutos
+            };
+          }
+        }
+        diaRecorde = {
+          data, paginas: dia.paginas, minutos: dia.minutos,
+          sessoes: dia.sessoes, livro: livroDoDia
+        };
+      }
+    }
+
+    // Livro atual / "Lendo agora" (pedido explícito do Eder): cena
+    // própria com progresso. No mês corrente vale o status de agora
+    // (Lendo/Relendo; Pausado só se teve sessão no mês). Num mês
+    // antigo, reconstrói o fechamento daquele mês a partir das
+    // sessões: página final da última sessão até o fim do mês,
+    // páginas avançadas no mês e se já tinha terminado até lá.
+    // Sem sessão que sustente a página de um mês antigo, a página
+    // vem null (a cena mostra o livro sem inventar progresso).
+    const livrosAtuais = [];
+    (livrosRaw || []).forEach((l) => {
+      const sessoes = sessoesPorLivro[l.id] || [];
+      const ateFim = sessoes.filter((s) => s.data <= fimMes);
+      const noMesLista = sessoes.filter((s) => noMes(s.data, ano, mes));
+      const paginasNoMes = noMesLista.reduce((soma, s) => soma + s.paginas, 0);
+      const ultimaAteFim = ateFim.length ? ateFim[ateFim.length - 1] : null;
+      const dataInicio = l.data_inicio ? parseDataLocal(l.data_inicio) : null;
+      const dataTermino = l.data_termino ? parseDataLocal(l.data_termino) : null;
+      const status = (l.status || '').toString().trim();
+      const totalPaginas = Number(l.numero_paginas) || 0;
+
+      // Releitura depois de um término antigo: sessões posteriores ao
+      // término provam um ciclo novo em andamento.
+      const relendoAposTermino = dataTermino && ultimaAteFim &&
+        ultimaAteFim.data > dataTermino && (status === 'Lendo' || status === 'Relendo');
+      const sessoesDoCiclo = relendoAposTermino
+        ? ateFim.filter((s) => s.data > dataTermino) : ateFim;
+      let paginaSessao = null;
+      for (let i = sessoesDoCiclo.length - 1; i >= 0; i--) {
+        if (sessoesDoCiclo[i].paginaFinal > 0) { paginaSessao = sessoesDoCiclo[i].paginaFinal; break; }
+      }
+      if (paginaSessao === null && sessoesDoCiclo.length) {
+        // Sessões sem página final registrada: posição estimada pela
+        // soma do que foi lido até o fechamento (+ anos anteriores).
+        paginaSessao = (Number(l.paginas_anos_anteriores) || 0) +
+          sessoesDoCiclo.reduce((soma, s) => soma + s.paginas, 0);
+        if (!(paginaSessao > 0)) paginaSessao = null;
+      }
+
+      let incluir = false;
+      let paginaAtual = null;
+      if (ehMesCorrente) {
+        incluir = status === 'Lendo' || status === 'Relendo' ||
+          (status === 'Pausado' && noMesLista.length > 0);
+        paginaAtual = paginaSessao !== null ? paginaSessao : (Number(l.paginas_lidas) || 0);
+      } else {
+        const evidenciaAteFim = ateFim.length > 0 ||
+          (dataInicio && !isNaN(dataInicio.getTime()) && dataInicio <= fimMes);
+        const terminadoAteFim = !relendoAposTermino && (
+          (dataTermino && !isNaN(dataTermino.getTime()) && dataTermino <= fimMes) ||
+          (status === 'Finalizado' && !dataTermino && totalPaginas > 0 &&
+            paginaSessao !== null && paginaSessao >= totalPaginas));
+        const abandonadoAteFim = status === 'Abandonado' &&
+          !(dataTermino && !isNaN(dataTermino.getTime()) && dataTermino > fimMes);
+        const segueDepois = status === 'Lendo' || status === 'Relendo' ||
+          (dataTermino && !isNaN(dataTermino.getTime()) && dataTermino > fimMes) ||
+          (status === 'Pausado' && noMesLista.length > 0);
+        incluir = evidenciaAteFim && !terminadoAteFim && !abandonadoAteFim &&
+          (noMesLista.length > 0 || segueDepois);
+        paginaAtual = paginaSessao; // null = sem como reconstruir
+      }
+      if (!incluir) return;
+      if (totalPaginas > 0 && paginaAtual !== null) {
+        paginaAtual = Math.max(0, Math.min(paginaAtual, totalPaginas));
+      }
+      livrosAtuais.push({
+        titulo: (l.titulo || '').toString().trim(),
+        autor: (l.autor || '').toString().trim(),
+        capa: l.url_capa || l.imagem_capa || '',
+        status,
+        obra: _ehVolume(l) ? (l.obra || '').toString().trim() : '',
+        volumeNumero: _ehVolume(l) ? (Number(l.volume_numero) || null) : null,
+        volumeTotal: _ehVolume(l) ? (Number(l.volume_total) || null) : null,
+        paginaAtual,
+        totalPaginas: totalPaginas || null,
+        percentual: (totalPaginas > 0 && paginaAtual !== null)
+          ? Math.round((paginaAtual / totalPaginas) * 1000) / 10 : null,
+        paginasNoMes,
+        faltam: (totalPaginas > 0 && paginaAtual !== null)
+          ? Math.max(0, totalPaginas - paginaAtual) : null,
+        ultimaSessao: ultimaAteFim ? formatDataLocal(ultimaAteFim.data) : null,
+        _ultimaSessaoMs: ultimaAteFim ? ultimaAteFim.data.getTime() : 0
+      });
+    });
+    // Destaque: leitura mais recente primeiro.
+    livrosAtuais.sort((a, b) => (b._ultimaSessaoMs - a._ultimaSessaoMs) ||
+      (b.paginasNoMes - a.paginasNoMes) ||
+      a.titulo.localeCompare(b.titulo, 'pt-BR'));
+    livrosAtuais.forEach((l) => { delete l._ultimaSessaoMs; });
+
+    // Citações das duas fontes (tabela citacoes + anotações categoria
+    // "Citação"), sem duplicar — igual ao ano; as do mês primeiro.
+    let citacoes = [];
+    {
+      const normalizar = (v) => (v || '').toString().trim().toLowerCase()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const montar = (c, id, texto, comentario) => {
+        const grupo = c.livro_id ? grupoDoLivro(livroPorId[c.livro_id]) : null;
+        const d = c.data ? parseDataLocal(c.data) : null;
+        const dataValida = d && !isNaN(d.getTime()) ? d : null;
+        return {
+          id,
+          trecho: texto,
+          pagina: (c.pagina || '').toString().trim(),
+          comentario: comentario || '',
+          data: dataValida ? formatDataLocal(dataValida) : '',
+          ano: dataValida ? dataValida.getFullYear() : null,
+          mes: dataValida ? dataValida.getMonth() + 1 : null,
+          livroTitulo: grupo ? grupo.titulo : '',
+          autor: grupo ? grupo.autor : '',
+          capa: grupo ? grupo.capa : ''
+        };
+      };
+      const coletadas = [];
+      try {
+        const citRaw = await todos('citacoes', 'id,livro_id,trecho,pagina,comentario,data');
+        (citRaw || []).forEach((c) => {
+          const texto = (c.trecho || '').toString().trim();
+          if (texto) coletadas.push(montar(c, c.id, texto, (c.comentario || '').toString().trim()));
+        });
+      } catch (e) { console.warn('Citações (tabela citacoes) não carregadas:', e); }
+      try {
+        const anotRaw = await todos('anotacoes', 'id,livro_id,categoria,trecho,pagina,comentario,data');
+        (anotRaw || []).forEach((a) => {
+          if (normalizar(a.categoria) !== 'citacao') return;
+          const trecho = (a.trecho || '').toString().trim();
+          const comentario = (a.comentario || '').toString().trim();
+          const texto = trecho || comentario;
+          if (texto) coletadas.push(montar(a, 'anot-' + a.id, texto, trecho ? comentario : ''));
+        });
+      } catch (e) { console.warn('Citações (anotações) não carregadas:', e); }
+      const vistas = new Set();
+      citacoes = coletadas
+        .filter((c) => {
+          const chave = normalizar(c.livroTitulo) + '|' + normalizar(c.trecho);
+          if (vistas.has(chave)) return false;
+          vistas.add(chave);
+          return true;
+        })
+        .sort((a, b) => (((b.ano === ano && b.mes === mes) ? 1 : 0) -
+          ((a.ano === ano && a.mes === mes) ? 1 : 0)) ||
+          String(b.data).localeCompare(String(a.data)));
+    }
+
+    // Conquistas desbloqueadas no mês (pela data registrada).
+    let conquistas = null;
+    try {
+      const obtidas = await todos('conquistas', 'nome,descricao,data_conquistada');
+      const doMes = (obtidas || []).filter((c) => {
+        const d = c.data_conquistada ? new Date(c.data_conquistada) : null;
+        return d && !isNaN(d.getTime()) && noMes(d, ano, mes);
+      });
+      if (doMes.length) {
+        const maxPorMetrica = {};
+        CATALOGO_CONQUISTAS.forEach((c) => {
+          maxPorMetrica[c.metrica] = Math.max(maxPorMetrica[c.metrica] || 0, c.meta);
+        });
+        const porNome = {};
+        CATALOGO_CONQUISTAS.forEach((c) => { porNome[c.nome] = c; });
+        const destaque = doMes.slice().sort((a, b) => {
+          const ca = porNome[a.nome], cb = porNome[b.nome];
+          const ra = ca ? ca.meta / (maxPorMetrica[ca.metrica] || ca.meta) : 0;
+          const rb = cb ? cb.meta / (maxPorMetrica[cb.metrica] || cb.meta) : 0;
+          return (rb - ra) || ((cb ? cb.meta : 0) - (ca ? ca.meta : 0));
+        })[0];
+        conquistas = {
+          noMes: doMes.length,
+          total: (obtidas || []).length,
+          catalogo: CATALOGO_CONQUISTAS.length,
+          destaque: destaque ? { nome: destaque.nome, descricao: destaque.descricao || '' } : null
+        };
+      }
+    } catch (e) { console.warn('Conquistas da retrospectiva do mês não carregadas:', e); }
+
+    // Nome e marca: mesma derivação do resumo do ano.
+    let nomeLeitor = '', marca = '';
+    try {
+      const { data } = await sb.auth.getSession();
+      const usuario = data && data.session ? data.session.user : null;
+      const meta = usuario ? (usuario.user_metadata || {}) : {};
+      nomeLeitor = (meta.full_name || meta.name || meta.display_name || '').toString().trim();
+      if (!nomeLeitor && usuario && usuario.email) {
+        const local = String(usuario.email).split('@')[0];
+        const partes = local.split(/[._-]+/).filter((p) => /^[a-zà-ÿ]{2,}$/i.test(p));
+        const genericos = ['contato', 'admin', 'administrador', 'usuario', 'leitor', 'biblioteca'];
+        if (partes.length && !genericos.includes(partes[0].toLowerCase())) {
+          nomeLeitor = partes.map((p) => p.charAt(0).toUpperCase() + p.slice(1).toLowerCase()).join(' ');
+        }
+      }
+    } catch (e) { /* sem nome, o modal pede e lembra no aparelho */ }
+    try {
+      const { data } = await sb.from('perfis').select('nome_app').maybeSingle();
+      if (data && data.nome_app) marca = String(data.nome_app).trim();
+    } catch (e) { /* marca cai para o título da página no front */ }
+
+    return {
+      periodo: 'mes', ano, mes, nomeMes: nomesMeses[mes - 1],
+      rotuloPeriodo: nomesMeses[mes - 1] + ' de ' + ano,
+      nomeLeitor, marca,
+      livrosFinalizados: concluidosMes.length, paginasLidas,
+      horasLidas: (minutosMes / 60).toFixed(1), minutosMes, diasComLeitura,
+      velocidadeMedia,
+      mediaPaginasPorDiaLeitura: diasComLeitura > 0
+        ? Math.round((paginasLidas / diasComLeitura) * 10) / 10 : 0,
+      generoTop, autorTop, citacoes,
+      capas: concluidosMes.flatMap((l) => (l.capas && l.capas.length)
+        ? l.capas.map((c) => ({ titulo: c.titulo || l.titulo, autor: l.autor || '', capa: c.capa || '' }))
+        : [{ titulo: l.titulo, autor: l.autor || '', capa: l.capa || '' }]),
+      livroDoMes: resumoLivro(livroDoMes),
+      livroMaisTempo, diaRecorde, livrosAtuais,
+      ritmo: { paginasPorSemana, maiorSequencia },
+      comparacao: {
+        nomeMesAnterior: nomesMeses[anterior.mes - 1],
+        anoAnterior: anterior.ano, mesAnterior: anterior.mes,
+        paginasAnterior, minutosAnterior,
+        horasAnterior: Math.round((minutosAnterior / 60) * 10) / 10,
+        diferencaPaginas: paginasLidas - paginasAnterior,
+        diferencaMinutos: minutosMes - minutosAnterior
+      },
       conquistas
     };
   }
@@ -3647,6 +4077,7 @@ const API = (() => {
       case 'setLivroAtual': return setLivroAtual(dados.livroID);
       case 'calendario': return obterCalendarioLeitura(dados.ano, dados.mes);
       case 'resumoAno': return obterResumoAno(dados.ano);
+      case 'resumoMes': return obterResumoMes(dados.ano, dados.mes);
       case 'proxyImage': return proxyImagem(dados.url);
       case 'listarLocais': return listarLocais();
       case 'sessoesDosLocais': return sessoesDosLocais();

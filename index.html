@@ -1048,6 +1048,9 @@
         <button type="button" class="btn btn-outline-primary" id="btn-ver-retrospectiva">
           <i class="fas fa-star me-1"></i> Retrospectiva do ano
         </button>
+        <button type="button" class="btn btn-outline-primary" id="btn-ver-retrospectiva-mes">
+          <i class="fas fa-calendar-days me-1"></i> Retrospectiva do mês
+        </button>
       </div>
     </div>
    
@@ -2279,13 +2282,14 @@
     </div>
   </div>
 
-  <!-- Modal da Retrospectiva do Ano -->
+  <!-- Modal da Retrospectiva (ano e mês) -->
   <div class="modal fade" id="modal-retrospectiva" tabindex="-1" aria-labelledby="modalRetrospectivaLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg">
       <div class="modal-content">
         <div class="modal-header">
           <h5 class="modal-title" id="modalRetrospectivaLabel"><i class="fas fa-star me-2"></i>Retrospectiva</h5>
           <select id="retrospectiva-ano-select" class="form-select form-select-sm ms-auto me-2" style="max-width: 110px;"></select>
+          <input type="month" id="retrospectiva-mes-input" class="form-control form-control-sm ms-auto me-2 retro-mes-input" aria-label="Mês da retrospectiva" hidden>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
         </div>
         <div class="modal-body" id="retrospectiva-corpo">

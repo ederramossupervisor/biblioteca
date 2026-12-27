@@ -9,6 +9,10 @@
 // modal: sequência de cenas estilo Wrapped desenhada num canvas
 // 1080×1920 — a prévia reproduzível é o mesmo desenho que o
 // MediaRecorder grava, então prévia e arquivo são idênticos.
+// A retrospectiva do mês (autorizada em 27/12/2026, para postar todo
+// mês nos stories) reusa o mesmo modal e o mesmo pipeline de vídeo,
+// com cenas próprias e o livro atual com progresso; o cartaz segue
+// sendo só do ano.
 const Retrospectiva = (() => {
   const FORMATOS = {
     cartaz: { rotulo: 'Cartaz 4:5', largura: 540, altura: 675 },
@@ -16,6 +20,8 @@ const Retrospectiva = (() => {
     stories: { rotulo: 'Stories 9:16', largura: 540, altura: 960 }
   };
   let anoAtualSelecionado = new Date().getFullYear();
+  let periodoAtual = 'ano'; // 'ano' ou 'mes'
+  let mesSelecionado = null; // { ano, mes } com mes de 1 a 12
   let formatoAtual = 'cartaz';
   let modoAtual = 'cartaz'; // 'cartaz' (imagem) ou 'video' (animado)
   let resumoAtual = null;
@@ -32,14 +38,25 @@ const Retrospectiva = (() => {
   function init() {
     const btn = document.getElementById('btn-ver-retrospectiva');
     if (!btn) return;
-    btn.addEventListener('click', abrir);
+    btn.addEventListener('click', () => abrir('ano'));
+    const btnMes = document.getElementById('btn-ver-retrospectiva-mes');
+    if (btnMes) btnMes.addEventListener('click', () => abrir('mes'));
 
     const select = document.getElementById('retrospectiva-ano-select');
     if (select) {
       popularSeletorDeAnos(select);
       select.addEventListener('change', () => {
         anoAtualSelecionado = Number(select.value);
-        carregar(anoAtualSelecionado);
+        carregar();
+      });
+    }
+    const inputMes = document.getElementById('retrospectiva-mes-input');
+    if (inputMes) {
+      inputMes.addEventListener('change', () => {
+        const escolhido = parseMesInput(inputMes.value);
+        if (!escolhido) return;
+        mesSelecionado = escolhido;
+        carregar();
       });
     }
     const btnBaixar = document.getElementById('btn-baixar-retrospectiva');
@@ -71,30 +88,81 @@ const Retrospectiva = (() => {
     select.value = anoCorrente;
   }
 
-  async function abrir() {
+  // Mês recém-fechado: no início de janeiro, dezembro do ano anterior.
+  function mesAnteriorPadrao(hoje) {
+    const d = hoje || new Date();
+    return d.getMonth() === 0
+      ? { ano: d.getFullYear() - 1, mes: 12 }
+      : { ano: d.getFullYear(), mes: d.getMonth() };
+  }
+  function valorMesInput(sel) {
+    return sel.ano + '-' + String(sel.mes).padStart(2, '0');
+  }
+  function parseMesInput(valor) {
+    const m = String(valor || '').match(/^(\d{4})-(\d{2})$/);
+    if (!m) return null;
+    const ano = Number(m[1]), mes = Number(m[2]);
+    if (mes < 1 || mes > 12) return null;
+    const hoje = new Date();
+    // Nunca mês futuro: trava no mês corrente.
+    if (ano > hoje.getFullYear() || (ano === hoje.getFullYear() && mes > hoje.getMonth() + 1)) {
+      return { ano: hoje.getFullYear(), mes: hoje.getMonth() + 1 };
+    }
+    return { ano, mes };
+  }
+  function atualizarCabecalhoModal() {
+    const titulo = document.getElementById('modalRetrospectivaLabel');
+    if (titulo) {
+      titulo.innerHTML = '<i class="fas fa-star me-2"></i>' +
+        (periodoAtual === 'mes' ? 'Retrospectiva do mês' : 'Retrospectiva do ano');
+    }
+    const selectAno = document.getElementById('retrospectiva-ano-select');
+    if (selectAno) selectAno.hidden = periodoAtual === 'mes';
+    const inputMes = document.getElementById('retrospectiva-mes-input');
+    if (inputMes) inputMes.hidden = periodoAtual !== 'mes';
+  }
+
+  async function abrir(periodo) {
     const modalEl = document.getElementById('modal-retrospectiva');
     if (!modalEl || typeof bootstrap === 'undefined') return;
+    periodoAtual = periodo === 'mes' ? 'mes' : 'ano';
     const modal = new bootstrap.Modal(modalEl);
     modal.show();
 
-    anoAtualSelecionado = new Date().getFullYear();
-    const select = document.getElementById('retrospectiva-ano-select');
-    if (select) select.value = anoAtualSelecionado;
-
-    await carregar(anoAtualSelecionado);
+    if (periodoAtual === 'mes') {
+      modoAtual = 'video'; // o mês é vídeo para stories, sem cartaz
+      mesSelecionado = mesAnteriorPadrao();
+      const inputMes = document.getElementById('retrospectiva-mes-input');
+      if (inputMes) {
+        const hoje = new Date();
+        inputMes.max = valorMesInput({ ano: hoje.getFullYear(), mes: hoje.getMonth() + 1 });
+        inputMes.min = '2024-01';
+        inputMes.value = valorMesInput(mesSelecionado);
+      }
+    } else {
+      anoAtualSelecionado = new Date().getFullYear();
+      const select = document.getElementById('retrospectiva-ano-select');
+      if (select) select.value = anoAtualSelecionado;
+    }
+    atualizarCabecalhoModal();
+    await carregar();
   }
 
-  async function carregar(ano) {
+  async function carregar() {
     pararVideo();
     const corpo = document.getElementById('retrospectiva-corpo');
     corpo.innerHTML = '<div class="text-center py-5"><span class="spinner-border" role="status"></span></div>';
     definirBotoesAtivos(false);
+    atualizarCabecalhoModal();
     try {
-      const resumo = await API.enviar({ acao: 'resumoAno', ano });
+      const dados = periodoAtual === 'mes'
+        ? { acao: 'resumoMes', ano: mesSelecionado.ano, mes: mesSelecionado.mes }
+        : { acao: 'resumoAno', ano: anoAtualSelecionado };
+      const resumo = await API.enviar(dados);
       if (!resumo || resumo.erro) throw new Error('Resposta inválida da API');
       resumoAtual = resumo;
-      citacaoIdAtual = null; // a escolha é lembrada por ano
-      carregarCitacaoEscolhida(resumo.ano);
+      citacaoIdAtual = null; // a escolha é lembrada por período
+      carregarCitacaoEscolhida(resumo);
       renderizar(resumo);
     } catch (e) {
       console.warn('Falha ao montar retrospectiva:', e);
@@ -152,31 +220,51 @@ const Retrospectiva = (() => {
   }
 
   // Citação favorita do vídeo: escolhida por ele entre as citações que
-  // anotou, lembrada no aparelho por ano. Sem escolha (ou citação
+  // anotou, lembrada no aparelho por período. Sem escolha (ou citação
   // apagada depois), a cena simplesmente não entra.
-  function chaveCitacao(ano) { return 'retro-citacao-favorita-' + ano; }
-  function carregarCitacaoEscolhida(ano) {
-    try { citacaoIdAtual = localStorage.getItem(chaveCitacao(ano)) || null; }
+  function chaveCitacao(resumo) {
+    if (resumo && resumo.periodo === 'mes') {
+      return 'retro-citacao-favorita-' + resumo.ano + '-' +
+        String(resumo.mes).padStart(2, '0');
+    }
+    return 'retro-citacao-favorita-' + (resumo ? resumo.ano : anoAtualSelecionado);
+  }
+  function carregarCitacaoEscolhida(resumo) {
+    try { citacaoIdAtual = localStorage.getItem(chaveCitacao(resumo)) || null; }
     catch (e) { citacaoIdAtual = null; }
     return citacaoIdAtual;
   }
-  function salvarCitacaoEscolhida(ano, id) {
+  function salvarCitacaoEscolhida(resumo, id) {
     citacaoIdAtual = id || null;
     try {
-      if (id) localStorage.setItem(chaveCitacao(ano), id);
-      else localStorage.removeItem(chaveCitacao(ano));
+      if (id) localStorage.setItem(chaveCitacao(resumo), id);
+      else localStorage.removeItem(chaveCitacao(resumo));
     } catch (e) { /* sem memória local, vale só nesta abertura */ }
   }
   function citacaoEscolhida(resumo) {
     if (!resumo || !Array.isArray(resumo.citacoes)) return null;
-    if (citacaoIdAtual === null) carregarCitacaoEscolhida(resumo.ano);
+    if (citacaoIdAtual === null) carregarCitacaoEscolhida(resumo);
     if (!citacaoIdAtual) return null;
     return resumo.citacoes.find((c) => String(c.id) === String(citacaoIdAtual)) || null;
   }
-  // Duração da cena proporcional ao tamanho do texto: 4–6s.
-  function duracaoCitacao(citacao) {
+  // Duração da cena proporcional ao tamanho do texto: 4–6s no ano,
+  // 3,2–4,5s no mês (vídeo mais curto).
+  function duracaoCitacao(citacao, paraMes) {
     const palavras = limpo(citacao && citacao.trecho).split(' ').filter(Boolean).length;
-    return Math.max(4, Math.min(6, 3.6 + palavras / 16));
+    return paraMes
+      ? Math.max(3.2, Math.min(4.5, 3 + palavras / 16))
+      : Math.max(4, Math.min(6, 3.6 + palavras / 16));
+  }
+  const ehMes = (resumo) => !!(resumo && resumo.periodo === 'mes');
+  // Rótulo do período para títulos/rodapé: "2026" ou "dezembro de 2026".
+  function rotuloPeriodo(resumo) {
+    if (!resumo) return '';
+    return ehMes(resumo) ? limpo(resumo.rotuloPeriodo) : String(resumo.ano);
+  }
+  function ehMesCorrente(resumo) {
+    if (!ehMes(resumo)) return false;
+    const hoje = new Date();
+    return resumo.ano === hoje.getFullYear() && resumo.mes === hoje.getMonth() + 1;
   }
   function citacaoLonga(citacao) {
     return limpo(citacao && citacao.trecho).length > 420;
@@ -476,9 +564,17 @@ const Retrospectiva = (() => {
     const corpo = document.getElementById('retrospectiva-corpo');
     const vazio = !resumo.livrosFinalizados && !resumo.paginasLidas && !resumo.diasComLeitura;
     if (vazio) {
+      // Mês sem leitura registrada: mensagem honesta, sem vídeo
+      // enganoso — mesmo que haja um livro em andamento.
+      const atual = ehMes(resumo) && Array.isArray(resumo.livrosAtuais)
+        ? resumo.livrosAtuais[0] : null;
       corpo.innerHTML = '<div class="retro-vazio"><div class="retro-vazio-icone">📚</div>' +
-        '<h4>Nada por aqui em ' + esc(resumo.ano) + ' — ainda</h4>' +
-        '<p>Quando você finalizar livros e registrar sessões neste ano, a retrospectiva monta o cartaz e o vídeo com capas, destaques e ritmo.</p></div>';
+        '<h4>Nada por aqui em ' + esc(rotuloPeriodo(resumo)) + ' — ainda</h4>' +
+        '<p>' + (ehMes(resumo)
+          ? 'Nenhuma leitura registrada neste mês. Quando você registrar sessões, a retrospectiva monta o vídeo do mês com números, capas, livro atual e ritmo.' +
+            (atual ? ' Você está lendo “' + esc(limpo(atual.titulo)) + '” — ele entra na retrospectiva do mês em que houver leitura registrada.' : '')
+          : 'Quando você finalizar livros e registrar sessões neste ano, a retrospectiva monta o cartaz e o vídeo com capas, destaques e ritmo.') +
+        '</p></div>';
       definirBotoesAtivos(false);
       return;
     }
@@ -505,7 +601,8 @@ const Retrospectiva = (() => {
         '<p class="retro-ajuda">Baixe ou compartilhe no formato escolhido — a imagem sai em 1080px de largura, pronta para postar.</p>';
     }
     corpo.innerHTML =
-      '<div class="retro-formatos" role="group" aria-label="Tipo de retrospectiva">' + modos + '</div>' +
+      (ehMes(resumo) ? '' :
+        '<div class="retro-formatos" role="group" aria-label="Tipo de retrospectiva">' + modos + '</div>') +
       '<label class="retro-nome-campo">Nome na retrospectiva' +
       '<input type="text" id="retro-nome-input" maxlength="40" autocomplete="name" ' +
       'placeholder="Seu nome" value="' + esc(nomeAtual) + '"></label>' +
@@ -676,6 +773,7 @@ const Retrospectiva = (() => {
   function montarCenas(resumo, citacao) {
     if (citacao === undefined) citacao = citacaoEscolhida(resumo);
     if (!resumo) return [];
+    if (ehMes(resumo)) return montarCenasMes(resumo, citacao);
     const vazio = !resumo.livrosFinalizados && !resumo.paginasLidas && !resumo.diasComLeitura;
     if (vazio) return [];
     const ritmo = resumo.ritmo || {};
@@ -971,12 +1069,14 @@ const Retrospectiva = (() => {
     }
   }
 
-  function cenaMosaico(ctx, resumo, local, contexto) {
+  function cenaMosaico(ctx, resumo, local, contexto, opcoes) {
+    const op = opcoes || {};
     const capas = Array.isArray(resumo.capas) ? resumo.capas : [];
-    tituloCena(ctx, 'Retrospectiva ' + resumo.ano, 'Os livros do ano', local);
-    const subtitulo = fmt(resumo.livrosFinalizados) +
+    tituloCena(ctx, op.rotuloTopo || ('Retrospectiva ' + resumo.ano),
+      op.titulo || 'Os livros do ano', local);
+    const subtitulo = op.subtitulo || (fmt(resumo.livrosFinalizados) +
       (resumo.livrosFinalizados === 1 ? ' livro finalizado' : ' livros finalizados') +
-      (capas.length !== resumo.livrosFinalizados ? ' · ' + fmt(capas.length) + ' capas' : '');
+      (capas.length !== resumo.livrosFinalizados ? ' · ' + fmt(capas.length) + ' capas' : ''));
     desenharTexto(ctx, subtitulo, 540, 392, {
       tamanho: 42, minimo: 32, cor: CORES_VIDEO.textoFraco,
       maxLargura: 920, maxLinhas: 1, alpha: entrada(local, 0.15, 0.6)
@@ -1068,9 +1168,10 @@ const Retrospectiva = (() => {
       'Critério: mais horas registradas nas sessões do ano.');
   }
 
-  function cenaDiaRecorde(ctx, resumo, local, contexto) {
+  function cenaDiaRecorde(ctx, resumo, local, contexto, opcoes) {
+    const op = opcoes || {};
     const dia = resumo.diaRecorde;
-    tituloCena(ctx, 'Retrospectiva ' + resumo.ano, 'Seu dia recorde', local);
+    tituloCena(ctx, op.rotuloTopo || ('Retrospectiva ' + resumo.ano), 'Seu dia recorde', local);
     const partes = String(dia.data || '').split('-').map(Number);
     let dataTexto = limpo(dia.data);
     if (partes.length === 3 && partes[0] > 0) {
@@ -1120,6 +1221,14 @@ const Retrospectiva = (() => {
         });
       }
     }
+    if (op.sequencia > 1) {
+      desenharTexto(ctx,
+        'Maior sequência: ' + fmt(op.sequencia) + ' dias seguidos lendo',
+        540, dia.livro ? 1605 : 1220, {
+          tamanho: 46, minimo: 34, peso: 600, cor: CORES_VIDEO.textoSuave,
+          maxLargura: 920, maxLinhas: 2, alpha: entrada(local, 1.5, 0.6)
+        });
+    }
   }
 
   function cenaRitmo(ctx, resumo, local) {
@@ -1168,12 +1277,14 @@ const Retrospectiva = (() => {
   }
 
   function cenaAutorGenero(ctx, resumo, local) {
-    tituloCena(ctx, 'Retrospectiva ' + resumo.ano, 'Quem dominou o ano', local);
+    const doPeriodo = ehMes(resumo) ? 'do mês' : 'do ano';
+    tituloCena(ctx, 'Retrospectiva · ' + rotuloPeriodo(resumo),
+      ehMes(resumo) ? 'Quem dominou o mês' : 'Quem dominou o ano', local);
     const itens = [];
     if (resumo.autorTop) {
       const nomes = nomesDoTopo(resumo.autorTop);
       itens.push({
-        rotulo: nomes.length > 1 ? 'Autores do ano' : 'Autor do ano',
+        rotulo: (nomes.length > 1 ? 'Autores ' : 'Autor ') + doPeriodo,
         valor: juntarNomes(nomes), detalhe: detalheTopo(resumo.autorTop),
         qtdNomes: nomes.length
       });
@@ -1294,7 +1405,7 @@ const Retrospectiva = (() => {
   function cenaCitacao(ctx, resumo, local, contexto) {
     const citacao = contexto.citacao;
     if (!citacao) return;
-    tituloCena(ctx, 'Retrospectiva ' + resumo.ano, 'Sua citação favorita', local);
+    tituloCena(ctx, 'Retrospectiva · ' + rotuloPeriodo(resumo), 'Sua citação favorita', local);
     let p = entrada(local, 0.2, 0.7);
     desenharTexto(ctx, '“', 540, 400 + (1 - p) * 20, {
       tamanho: 170, minimo: 120, peso: 700, display: true,
@@ -1407,12 +1518,541 @@ const Retrospectiva = (() => {
       });
   }
 
+
+  // ---------- Retrospectiva do mês: cenas ----------
+  // Mesma ordem aprovada pelo Eder; cena sem dado não entra. Vídeo
+  // mais curto que o anual (~25–30s com todas as cenas).
+  function montarCenasMes(resumo, citacao) {
+    const vazio = !resumo.livrosFinalizados && !resumo.paginasLidas && !resumo.diasComLeitura;
+    if (vazio) return [];
+    const ritmo = resumo.ritmo || {};
+    const temRitmo = !!((ritmo.paginasPorSemana || []).some((s) => s.paginas > 0) ||
+      ritmo.maiorSequencia > 1 || resumo.mediaPaginasPorDiaLeitura > 0);
+    const atuais = Array.isArray(resumo.livrosAtuais) ? resumo.livrosAtuais : [];
+    const cenas = [
+      { id: 'aberturaMes', titulo: 'Abertura', duracao: 2 },
+      { id: 'numerosMes', titulo: 'Seu mês em números', duracao: 2.6 }
+    ];
+    if (Array.isArray(resumo.capas) && resumo.capas.length) {
+      cenas.push({ id: 'capasMes', titulo: 'Os livros do mês', duracao: 2.6 });
+    }
+    if (atuais.length) {
+      cenas.push({
+        id: 'lendoAgora', titulo: 'Lendo agora',
+        duracao: atuais.length > 1 ? 3.6 : 3.2
+      });
+    }
+    if (resumo.livroDoMes) cenas.push({ id: 'livroDoMes', titulo: 'Livro do mês', duracao: 2.6 });
+    if (resumo.livroMaisTempo) {
+      cenas.push({ id: 'livroMaisTempoMes', titulo: 'O livro que mais ocupou seu mês', duracao: 2.6 });
+    }
+    if (temRitmo) cenas.push({ id: 'ritmoMes', titulo: 'Seu ritmo', duracao: 2.8 });
+    if (resumo.diaRecorde || ritmo.maiorSequencia > 1) {
+      cenas.push({ id: 'diaRecordeMes', titulo: 'Seu dia recorde', duracao: 2.6 });
+    }
+    if (resumo.autorTop || resumo.generoTop) {
+      cenas.push({ id: 'autorGenero', titulo: 'Autor e gênero do mês', duracao: 2.2 });
+    }
+    if (citacao && limpo(citacao.trecho)) {
+      cenas.push({ id: 'citacao', titulo: 'Sua citação favorita', duracao: duracaoCitacao(citacao, true) });
+    }
+    cenas.push({ id: 'fechoMes', titulo: 'Fecho', duracao: 2.8 });
+    let inicio = 0;
+    cenas.forEach((cena) => { cena.inicio = inicio; inicio += cena.duracao; });
+    return cenas;
+  }
+
+  function capitalizar(texto) {
+    const t = limpo(texto);
+    return t ? t.charAt(0).toUpperCase() + t.slice(1) : '';
+  }
+
+  function cenaAberturaMes(ctx, resumo, local, contexto) {
+    let p = entrada(local, 0, 0.6);
+    desenharTexto(ctx, (contexto.marca + ' apresenta').toUpperCase(), 540, 320 + (1 - p) * 26, {
+      tamanho: 34, minimo: 26, peso: 700, cor: CORES_VIDEO.textoFraco,
+      maxLargura: 920, maxLinhas: 1, alpha: p
+    });
+    p = entrada(local, 0.2, 0.7);
+    desenharTexto(ctx, 'Meu mês de leitura', 540, 400 + (1 - p) * 30, {
+      tamanho: 84, minimo: 48, peso: 600, display: true,
+      maxLargura: 920, maxLinhas: 2, alpha: p
+    });
+    p = entrada(local, 0.45, 0.8);
+    const escala = 0.92 + 0.08 * p;
+    desenharTexto(ctx, capitalizar(resumo.nomeMes), 540, 590, {
+      tamanho: Math.round(178 * escala), minimo: 90, peso: 700, display: true,
+      maxLargura: 940, maxLinhas: 1, alpha: p
+    });
+    desenharTexto(ctx, String(resumo.ano), 540, 830, {
+      tamanho: 84, minimo: 52, peso: 700, display: true, cor: CORES_VIDEO.dourado,
+      maxLargura: 920, maxLinhas: 1, alpha: p
+    });
+    if (contexto.nome) {
+      p = entrada(local, 0.85, 0.6);
+      desenharTexto(ctx, contexto.nome, 540, 1000 + (1 - p) * 22, {
+        tamanho: 56, minimo: 34, peso: 600, cor: CORES_VIDEO.textoSuave,
+        maxLargura: 920, maxLinhas: 1, alpha: p
+      });
+    }
+    p = entrada(local, 1.1, 0.6);
+    ctx.save();
+    ctx.globalAlpha *= p;
+    ctx.fillStyle = CORES_VIDEO.dourado;
+    ctx.fillRect(440, 1140, 200, 5);
+    ctx.restore();
+    desenharTexto(ctx, ehMesCorrente(resumo)
+      ? 'O mês até aqui, dentro dos livros'
+      : 'Um mês inteiro dentro dos livros', 540, 1200 + (1 - p) * 18, {
+      tamanho: 46, minimo: 32, estilo: 'italic', display: true,
+      cor: CORES_VIDEO.textoSuave, maxLargura: 920, maxLinhas: 2, alpha: p
+    });
+  }
+
+  function cenaNumerosMes(ctx, resumo, local) {
+    tituloCena(ctx, 'Retrospectiva · ' + rotuloPeriodo(resumo), 'Seu mês em números', local);
+    const p = entrada(local, 0.15, 1.5);
+    const itens = [
+      { valor: fmt((Number(resumo.livrosFinalizados) || 0) * p), rotulo: 'livros concluídos' },
+      { valor: fmt((Number(resumo.paginasLidas) || 0) * p), rotulo: 'páginas lidas' },
+      { valor: fmt1((Number(resumo.horasLidas) || 0) * p) + 'h', rotulo: 'de leitura' },
+      { valor: fmt((Number(resumo.diasComLeitura) || 0) * p), rotulo: 'dias lendo' }
+    ];
+    itens.forEach((item, i) => {
+      const x = i % 2 === 0 ? 80 : 560;
+      const y = i < 2 ? 520 : 930;
+      const entradaCartao = entrada(local, 0.1 + i * 0.12, 0.6);
+      cartaoVideo(ctx, x, y, 440, 370, entradaCartao);
+      desenharTexto(ctx, item.valor, x + 220, y + 78, {
+        tamanho: 104, minimo: 56, peso: 700, maxLargura: 400, maxLinhas: 1,
+        alpha: entradaCartao
+      });
+      desenharTexto(ctx, item.rotulo, x + 220, y + 225, {
+        tamanho: 40, minimo: 30, cor: CORES_VIDEO.textoFraco,
+        maxLargura: 400, maxLinhas: 2, alpha: entradaCartao
+      });
+    });
+    if (resumo.mediaPaginasPorDiaLeitura > 0) {
+      desenharTexto(ctx,
+        fmt(resumo.mediaPaginasPorDiaLeitura) + ' páginas por dia de leitura',
+        540, 1430, {
+          tamanho: 46, minimo: 34, cor: CORES_VIDEO.textoSuave,
+          maxLargura: 900, maxLinhas: 2, alpha: entrada(local, 1.2, 0.7)
+        });
+    }
+  }
+
+  function cenaCapasMes(ctx, resumo, local, contexto) {
+    const capas = Array.isArray(resumo.capas) ? resumo.capas : [];
+    const subtitulo = fmt(resumo.livrosFinalizados) +
+      (resumo.livrosFinalizados === 1 ? ' livro concluído' : ' livros concluídos') +
+      (capas.length !== resumo.livrosFinalizados ? ' · ' + fmt(capas.length) + ' capas' : '');
+    // Um ou dois livros: destaque grande, não mosaico apertado.
+    if (capas.length >= 3) {
+      cenaMosaico(ctx, resumo, local, contexto, {
+        rotuloTopo: 'Retrospectiva · ' + rotuloPeriodo(resumo),
+        titulo: 'Os livros do mês', subtitulo
+      });
+      return;
+    }
+    tituloCena(ctx, 'Retrospectiva · ' + rotuloPeriodo(resumo), 'Os livros do mês', local);
+    desenharTexto(ctx, subtitulo, 540, 392, {
+      tamanho: 42, minimo: 32, cor: CORES_VIDEO.textoFraco,
+      maxLargura: 920, maxLinhas: 1, alpha: entrada(local, 0.15, 0.6)
+    });
+    if (capas.length === 1) {
+      const livro = capas[0];
+      const p = entrada(local, 0.2, 0.8);
+      const larguraCapa = 440 * (0.94 + 0.06 * p);
+      desenharCapa(ctx, livro, 540 - larguraCapa / 2, 500, larguraCapa, larguraCapa * 1.5, p, contexto.imagens);
+      let y = desenharTexto(ctx, limpo(livro.titulo), 540, 1210, {
+        tamanho: 62, minimo: 38, peso: 600, display: true,
+        maxLargura: 900, maxLinhas: 2, alpha: entrada(local, 0.55, 0.7)
+      });
+      if (livro.autor) {
+        desenharTexto(ctx, limpo(livro.autor), 540, y + 10, {
+          tamanho: 44, minimo: 32, cor: CORES_VIDEO.textoFraco,
+          maxLargura: 900, maxLinhas: 1, alpha: entrada(local, 0.7, 0.7)
+        });
+      }
+      return;
+    }
+    capas.forEach((livro, i) => {
+      const p = entrada(local, 0.2 + i * 0.25, 0.8);
+      const x = i === 0 ? 90 : 570;
+      desenharCapa(ctx, livro, x, 520, 420, 630, p, contexto.imagens);
+      let y = desenharTexto(ctx, limpo(livro.titulo), x + 210, 1200, {
+        tamanho: 48, minimo: 32, peso: 600, display: true,
+        maxLargura: 420, maxLinhas: 3, alpha: entrada(local, 0.6 + i * 0.2, 0.7)
+      });
+      if (livro.autor) {
+        desenharTexto(ctx, limpo(livro.autor), x + 210, y + 8, {
+          tamanho: 38, minimo: 30, cor: CORES_VIDEO.textoFraco,
+          maxLargura: 420, maxLinhas: 1, alpha: entrada(local, 0.75 + i * 0.2, 0.7)
+        });
+      }
+    });
+  }
+
+  function linhaProgressoAtual(livro) {
+    if (livro.paginaAtual === null || livro.paginaAtual === undefined) return '';
+    if (livro.totalPaginas > 0) {
+      return 'página ' + fmt(livro.paginaAtual) + ' de ' + fmt(livro.totalPaginas);
+    }
+    return 'página ' + fmt(livro.paginaAtual);
+  }
+  function linhaVolumeAtual(livro) {
+    const partes = [];
+    if (livro.obra && limpo(livro.obra) !== limpo(livro.titulo)) partes.push(limpo(livro.obra));
+    if (livro.volumeNumero && livro.volumeTotal) {
+      partes.push('volume ' + livro.volumeNumero + ' de ' + livro.volumeTotal);
+    }
+    if (livro.status === 'Pausado') partes.push('pausado');
+    return partes.join(' · ');
+  }
+
+  // Barra de progresso animada do livro atual. Devolve o y abaixo.
+  function barraProgressoAtual(ctx, livro, local, x, y, largura, alpha) {
+    if (livro.percentual === null || livro.percentual === undefined) {
+      return desenharTexto(ctx, 'Progresso não registrado nas sessões deste mês',
+        x + largura / 2, y, {
+          tamanho: 38, minimo: 30, estilo: 'italic', cor: CORES_VIDEO.textoFraco,
+          maxLargura: largura, maxLinhas: 2, alpha
+        });
+    }
+    const p = entrada(local, 0.5, 1.3);
+    desenharTexto(ctx, fmt(livro.percentual) + '% lido', x, y, {
+      tamanho: 48, minimo: 34, peso: 700, cor: CORES_VIDEO.dourado,
+      maxLargura: largura / 2, maxLinhas: 1, alinhamento: 'left', alpha
+    });
+    if (livro.faltam !== null && livro.faltam !== undefined) {
+      desenharTexto(ctx, 'faltam ' + fmt(livro.faltam) + ' páginas', x + largura, y + 6, {
+        tamanho: 40, minimo: 30, cor: CORES_VIDEO.textoFraco,
+        maxLargura: largura / 2, maxLinhas: 1, alinhamento: 'right', alpha
+      });
+    }
+    const yBarra = y + 78;
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    retanguloArredondado(ctx, x, yBarra, largura, 28, 14);
+    ctx.fillStyle = 'rgba(255,254,251,0.18)';
+    ctx.fill();
+    const fracao = Math.max(0, Math.min(1, livro.percentual / 100)) * p;
+    if (fracao > 0) {
+      retanguloArredondado(ctx, x, yBarra, Math.max(28, largura * fracao), 28, 14);
+      ctx.fillStyle = CORES_VIDEO.dourado;
+      ctx.fill();
+    }
+    ctx.restore();
+    return yBarra + 28;
+  }
+
+  function cenaLendoAgora(ctx, resumo, local, contexto) {
+    const atuais = Array.isArray(resumo.livrosAtuais) ? resumo.livrosAtuais : [];
+    if (!atuais.length) return;
+    tituloCena(ctx, 'Retrospectiva · ' + rotuloPeriodo(resumo), 'Lendo agora', local);
+    const destaque = atuais[0];
+    const outros = atuais.slice(1, 6);
+    const extras = atuais.length - 1 - outros.length;
+    const p = entrada(local, 0.2, 0.8);
+    const pTexto = entrada(local, 0.5, 0.7);
+
+    if (!outros.length && !extras) {
+      // Um livro só: capa grande centrada, progresso embaixo.
+      const larguraCapa = 400 * (0.94 + 0.06 * p);
+      desenharCapa(ctx, destaque, 540 - larguraCapa / 2, 420,
+        larguraCapa, larguraCapa * 1.5, p, contexto.imagens);
+      let y = desenharTexto(ctx, limpo(destaque.titulo), 540, 1060, {
+        tamanho: 62, minimo: 38, peso: 600, display: true,
+        maxLargura: 900, maxLinhas: 2, alpha: pTexto
+      });
+      if (destaque.autor) {
+        y = desenharTexto(ctx, limpo(destaque.autor), 540, y + 8, {
+          tamanho: 44, minimo: 32, cor: CORES_VIDEO.textoFraco,
+          maxLargura: 900, maxLinhas: 1, alpha: pTexto
+        });
+      }
+      const volume = linhaVolumeAtual(destaque);
+      if (volume) {
+        y = desenharTexto(ctx, volume, 540, y + 6, {
+          tamanho: 40, minimo: 30, cor: CORES_VIDEO.textoFraco,
+          maxLargura: 900, maxLinhas: 1, alpha: pTexto
+        });
+      }
+      const progresso = linhaProgressoAtual(destaque);
+      if (progresso) {
+        y = desenharTexto(ctx, progresso, 540, y + 16, {
+          tamanho: 52, minimo: 36, peso: 700, cor: CORES_VIDEO.textoSuave,
+          maxLargura: 900, maxLinhas: 1, alpha: entrada(local, 0.8, 0.6)
+        });
+      }
+      y = barraProgressoAtual(ctx, destaque, local, 110, Math.max(y + 26, 1400),
+        860, entrada(local, 0.9, 0.6));
+      if (destaque.paginasNoMes > 0) {
+        desenharTexto(ctx, '+' + fmt(destaque.paginasNoMes) + ' páginas neste mês',
+          540, y + 34, {
+            tamanho: 46, minimo: 34, peso: 600, cor: CORES_VIDEO.textoSuave,
+            maxLargura: 900, maxLinhas: 1, alpha: entrada(local, 1.3, 0.6)
+          });
+      }
+      return;
+    }
+
+    // Vários em andamento: destaque à esquerda, os demais em linhas.
+    desenharCapa(ctx, destaque, 90, 450, 320, 480, p, contexto.imagens);
+    let y = desenharTexto(ctx, limpo(destaque.titulo), 450, 460, {
+      tamanho: 56, minimo: 36, peso: 600, display: true,
+      maxLargura: 540, maxLinhas: 3, alinhamento: 'left', alpha: pTexto
+    });
+    if (destaque.autor) {
+      y = desenharTexto(ctx, limpo(destaque.autor), 450, y + 8, {
+        tamanho: 42, minimo: 32, cor: CORES_VIDEO.textoFraco,
+        maxLargura: 540, maxLinhas: 1, alinhamento: 'left', alpha: pTexto
+      });
+    }
+    const volume = linhaVolumeAtual(destaque);
+    if (volume) {
+      y = desenharTexto(ctx, volume, 450, y + 6, {
+        tamanho: 38, minimo: 30, cor: CORES_VIDEO.textoFraco,
+        maxLargura: 540, maxLinhas: 2, alinhamento: 'left', alpha: pTexto
+      });
+    }
+    const progresso = linhaProgressoAtual(destaque);
+    if (progresso) {
+      y = desenharTexto(ctx, progresso, 450, y + 18, {
+        tamanho: 50, minimo: 36, peso: 700, cor: CORES_VIDEO.textoSuave,
+        maxLargura: 540, maxLinhas: 1, alinhamento: 'left',
+        alpha: entrada(local, 0.8, 0.6)
+      });
+    }
+    y = barraProgressoAtual(ctx, destaque, local, 90, 990, 900,
+      entrada(local, 0.9, 0.6));
+    if (destaque.paginasNoMes > 0) {
+      y = desenharTexto(ctx, '+' + fmt(destaque.paginasNoMes) + ' páginas neste mês',
+        90, y + 26, {
+          tamanho: 44, minimo: 34, peso: 600, cor: CORES_VIDEO.textoSuave,
+          maxLargura: 900, maxLinhas: 1, alinhamento: 'left',
+          alpha: entrada(local, 1.25, 0.6)
+        });
+    }
+    const topoLinhas = Math.max(y + 40, 1240);
+    const linhasTotal = outros.length + (extras > 0 ? 1 : 0);
+    const alturaLinha = Math.min(150, Math.max(84, (1740 - topoLinhas) / Math.max(1, linhasTotal)));
+    outros.forEach((livro, i) => {
+      const yLinha = topoLinhas + i * alturaLinha;
+      const pl = entrada(local, 1.1 + i * 0.18, 0.6);
+      const alturaCapa = alturaLinha - 14;
+      desenharCapa(ctx, livro, 90, yLinha, alturaCapa * (2 / 3), alturaCapa, pl, contexto.imagens);
+      const xTexto = 90 + alturaCapa * (2 / 3) + 30;
+      let yTexto = desenharTexto(ctx, limpo(livro.titulo), xTexto, yLinha + 2, {
+        tamanho: alturaLinha >= 130 ? 44 : 38, minimo: 30, peso: 600, display: true,
+        maxLargura: 990 - xTexto, maxLinhas: 1, alinhamento: 'left', alpha: pl
+      });
+      const detalhe = [linhaProgressoAtual(livro),
+        livro.percentual !== null && livro.percentual !== undefined
+          ? fmt(livro.percentual) + '%' : '',
+        linhaVolumeAtual(livro)].filter(Boolean).join(' · ');
+      if (detalhe) {
+        desenharTexto(ctx, detalhe, xTexto, yTexto + 4, {
+          tamanho: 36, minimo: 28, cor: CORES_VIDEO.textoFraco,
+          maxLargura: 990 - xTexto, maxLinhas: 1, alinhamento: 'left', alpha: pl
+        });
+      }
+    });
+    if (extras > 0) {
+      desenharTexto(ctx, '+' + fmt(extras) +
+        (extras === 1 ? ' outro livro em andamento' : ' outros livros em andamento'),
+        90, topoLinhas + outros.length * alturaLinha + 6, {
+          tamanho: 40, minimo: 30, cor: CORES_VIDEO.textoFraco,
+          maxLargura: 900, maxLinhas: 1, alinhamento: 'left',
+          alpha: entrada(local, 1.6, 0.6)
+        });
+    }
+  }
+
+  function cenaLivroDoMes(ctx, resumo, local, contexto) {
+    const livro = resumo.livroDoMes;
+    const linhas = [];
+    if (livro.nota !== null && livro.nota !== undefined && !isNaN(livro.nota)) {
+      const cheias = Math.max(0, Math.min(5, Math.round(livro.nota)));
+      linhas.push('★'.repeat(cheias) + '☆'.repeat(5 - cheias) + '  nota ' + fmt1(livro.nota) + ' de 5');
+    }
+    if (livro.numPag > 0) linhas.push(fmt(livro.numPag) + ' páginas');
+    cenaLivro(ctx, 'Livro do mês', livro, linhas, local, contexto);
+  }
+
+  function cenaLivroMaisTempoMes(ctx, resumo, local, contexto) {
+    const livro = resumo.livroMaisTempo;
+    const linhas = [
+      fmt1(livro.horas) + 'h de leitura registradas',
+      fmt(livro.paginas) + ' páginas em ' + fmt(livro.sessoes) +
+        (livro.sessoes === 1 ? ' sessão' : ' sessões')
+    ];
+    cenaLivro(ctx, 'O livro que mais ocupou seu mês', livro, linhas, local, contexto,
+      'Critério: mais horas registradas nas sessões do mês.');
+  }
+
+  function comparacaoMesLinhas(resumo) {
+    const c = resumo.comparacao;
+    if (!c || (!c.paginasAnterior && !c.minutosAnterior)) return [];
+    const linhas = [];
+    const sinal = (n) => (n > 0 ? '+' : '−');
+    if (c.diferencaPaginas !== 0) {
+      linhas.push(sinal(c.diferencaPaginas) + fmt(Math.abs(c.diferencaPaginas)) +
+        ' páginas que em ' + c.nomeMesAnterior);
+    }
+    if (Math.abs(c.diferencaMinutos) >= 6) {
+      linhas.push(sinal(c.diferencaMinutos) +
+        fmt1(Math.abs(c.diferencaMinutos) / 60) + 'h de leitura que em ' + c.nomeMesAnterior);
+    }
+    if (!linhas.length) linhas.push('Mesmo ritmo de ' + c.nomeMesAnterior);
+    return linhas;
+  }
+
+  function cenaRitmoMes(ctx, resumo, local) {
+    tituloCena(ctx, 'Retrospectiva · ' + rotuloPeriodo(resumo), 'Seu ritmo', local);
+    const ritmo = resumo.ritmo || {};
+    const semanas = Array.isArray(ritmo.paginasPorSemana) ? ritmo.paginasPorSemana : [];
+    const maior = Math.max(0, ...semanas.map((s) => s.paginas || 0));
+    desenharTexto(ctx, 'páginas por semana', 540, 470, {
+      tamanho: 42, minimo: 34, cor: CORES_VIDEO.textoFraco,
+      maxLargura: 920, maxLinhas: 1, alpha: entrada(local, 0.15, 0.6)
+    });
+    const baseY = 1180;
+    const alturaMax = 520;
+    const slot = semanas.length ? 900 / semanas.length : 900;
+    semanas.forEach((semana, i) => {
+      const p = entrada(local, 0.25 + i * 0.12, 0.7);
+      const altura = maior > 0
+        ? Math.max(10, ((semana.paginas || 0) / maior) * alturaMax) * p : 10 * p;
+      const larguraBarra = Math.min(110, slot - 50);
+      const x = 90 + i * slot + (slot - larguraBarra) / 2;
+      ctx.save();
+      ctx.globalAlpha *= entrada(local, 0.2, 0.5);
+      retanguloArredondado(ctx, x, baseY - altura, larguraBarra, altura, 12);
+      ctx.fillStyle = semana.paginas === maior && maior > 0
+        ? CORES_VIDEO.dourado : 'rgba(201,210,194,0.55)';
+      ctx.fill();
+      ctx.restore();
+      desenharTexto(ctx, fmt(semana.paginas), x + larguraBarra / 2, baseY - altura - 58, {
+        tamanho: 40, minimo: 30, peso: 700, maxLargura: slot, maxLinhas: 1,
+        alpha: entrada(local, 0.9, 0.5)
+      });
+      desenharTexto(ctx, semana.rotulo, x + larguraBarra / 2, baseY + 22, {
+        tamanho: 36, minimo: 28, cor: CORES_VIDEO.textoFraco,
+        maxLargura: slot, maxLinhas: 1, alpha: entrada(local, 0.35, 0.5)
+      });
+    });
+    desenharTexto(ctx, 'dias do mês', 540, baseY + 84, {
+      tamanho: 34, minimo: 28, cor: CORES_VIDEO.textoFraco,
+      maxLargura: 920, maxLinhas: 1, alpha: entrada(local, 0.5, 0.5)
+    });
+    const notas = [];
+    if (resumo.mediaPaginasPorDiaLeitura > 0) {
+      notas.push(fmt(resumo.mediaPaginasPorDiaLeitura) + ' páginas por dia de leitura');
+    }
+    comparacaoMesLinhas(resumo).forEach((linha) => notas.push(linha));
+    notas.slice(0, 3).forEach((nota, i) => {
+      desenharTexto(ctx, nota, 540, 1400 + i * 76, {
+        tamanho: 46, minimo: 34, peso: 600, cor: CORES_VIDEO.textoSuave,
+        maxLargura: 920, maxLinhas: 1, alpha: entrada(local, 1.1 + i * 0.25, 0.6)
+      });
+    });
+  }
+
+  function cenaDiaRecordeMes(ctx, resumo, local, contexto) {
+    const sequencia = (resumo.ritmo || {}).maiorSequencia || 0;
+    if (resumo.diaRecorde) {
+      cenaDiaRecorde(ctx, resumo, local, contexto, {
+        rotuloTopo: 'Retrospectiva · ' + rotuloPeriodo(resumo), sequencia
+      });
+      return;
+    }
+    // Sem dia recorde (sem páginas em sessões), a sequência sustenta a cena.
+    tituloCena(ctx, 'Retrospectiva · ' + rotuloPeriodo(resumo), 'Sua sequência', local);
+    const p = entrada(local, 0.3, 1.4);
+    desenharTexto(ctx, fmt(sequencia * p), 540, 700, {
+      tamanho: 240, minimo: 110, peso: 700, cor: CORES_VIDEO.dourado,
+      maxLargura: 920, maxLinhas: 1, alpha: entrada(local, 0.3, 0.5)
+    });
+    desenharTexto(ctx, 'dias seguidos lendo', 540, 1010, {
+      tamanho: 54, minimo: 38, cor: CORES_VIDEO.textoSuave,
+      maxLargura: 920, maxLinhas: 2, alpha: entrada(local, 0.9, 0.6)
+    });
+  }
+
+  function cenaFechoMes(ctx, resumo, local, contexto) {
+    const p = entrada(local, 0, 0.6);
+    desenharTexto(ctx, 'E que venha o', 540, 330 + (1 - p) * 24, {
+      tamanho: 64, minimo: 44, peso: 600, display: true,
+      maxLargura: 920, maxLinhas: 1, alpha: p
+    });
+    desenharTexto(ctx, 'próximo capítulo', 540, 420 + (1 - p) * 24, {
+      tamanho: 88, minimo: 52, peso: 700, display: true, cor: CORES_VIDEO.dourado,
+      maxLargura: 920, maxLinhas: 1, alpha: p
+    });
+    const c = resumo.conquistas;
+    const pc = entrada(local, 0.4, 0.7);
+    if (c && c.noMes) {
+      cartaoVideo(ctx, 110, 640, 860, 420, pc);
+      desenharTexto(ctx, '🏆', 540, 690, {
+        tamanho: 110, minimo: 80, maxLargura: 300, maxLinhas: 1, alpha: pc
+      });
+      let y = desenharTexto(ctx,
+        fmt(c.noMes) + (c.noMes === 1 ? ' conquista desbloqueada' : ' conquistas desbloqueadas') +
+        ' em ' + limpo(resumo.nomeMes), 540, 840, {
+          tamanho: 50, minimo: 36, peso: 700, cor: CORES_VIDEO.textoSuave,
+          maxLargura: 780, maxLinhas: 2, alpha: pc
+        });
+      if (c.destaque && c.destaque.nome) {
+        desenharTexto(ctx, 'destaque: ' + limpo(c.destaque.nome), 540, y + 12, {
+          tamanho: 42, minimo: 32, cor: CORES_VIDEO.textoFraco,
+          maxLargura: 780, maxLinhas: 2, alpha: pc
+        });
+      }
+    } else {
+      cartaoVideo(ctx, 110, 680, 860, 330, pc);
+      desenharTexto(ctx, capitalizar(resumo.nomeMes) + ' em uma linha', 540, 740, {
+        tamanho: 36, minimo: 28, peso: 700, cor: CORES_VIDEO.textoFraco,
+        maxLargura: 780, maxLinhas: 1, alpha: pc
+      });
+      desenharTexto(ctx,
+        fmt(resumo.livrosFinalizados) + (resumo.livrosFinalizados === 1 ? ' livro' : ' livros') +
+        ' · ' + fmt(resumo.paginasLidas) + ' páginas · ' + fmt1(resumo.horasLidas) + 'h',
+        540, 820, {
+          tamanho: 58, minimo: 38, peso: 700, display: true,
+          maxLargura: 780, maxLinhas: 2, alpha: pc
+        });
+      desenharTexto(ctx, fmt(resumo.diasComLeitura) +
+        (resumo.diasComLeitura === 1 ? ' dia lendo' : ' dias lendo'), 540, 930, {
+          tamanho: 44, minimo: 34, cor: CORES_VIDEO.textoSuave,
+          maxLargura: 780, maxLinhas: 1, alpha: pc
+        });
+    }
+    const pf = entrada(local, 1.2, 0.7);
+    desenharTexto(ctx, contexto.marca, 540, 1400, {
+      tamanho: 72, minimo: 44, peso: 700, display: true,
+      maxLargura: 920, maxLinhas: 1, alpha: pf
+    });
+    desenharTexto(ctx, 'retrospectiva · ' + rotuloPeriodo(resumo) +
+      (contexto.nome ? ' · ' + contexto.nome : ''), 540, 1510, {
+        tamanho: 40, minimo: 30, cor: CORES_VIDEO.textoFraco,
+        maxLargura: 920, maxLinhas: 2, alpha: pf
+      });
+  }
+
+
   const DESENHADORES_CENA = {
     abertura: cenaAbertura, numeros: cenaNumeros, mosaico: cenaMosaico,
     livroDoAno: cenaLivroDoAno, livroMaisTempo: cenaLivroMaisTempo,
     diaRecorde: cenaDiaRecorde, ritmo: cenaRitmo,
     autorGenero: cenaAutorGenero, conquistas: cenaConquistas,
-    citacao: cenaCitacao, fecho: cenaFecho
+    citacao: cenaCitacao, fecho: cenaFecho,
+    aberturaMes: cenaAberturaMes, numerosMes: cenaNumerosMes,
+    capasMes: cenaCapasMes, lendoAgora: cenaLendoAgora,
+    livroDoMes: cenaLivroDoMes, livroMaisTempoMes: cenaLivroMaisTempoMes,
+    ritmoMes: cenaRitmoMes, diaRecordeMes: cenaDiaRecordeMes,
+    fechoMes: cenaFechoMes
   };
 
   // Desenha um quadro completo do vídeo no instante `tempo` (segundos).
@@ -1439,7 +2079,9 @@ const Retrospectiva = (() => {
 
     const info = cenaEm(cenas, tempo);
     if (!info) {
-      desenharTexto(ctx, 'Sem leitura registrada neste ano — ainda.', 540, 880, {
+      desenharTexto(ctx, ehMes(resumo)
+        ? 'Sem leitura registrada neste mês — ainda.'
+        : 'Sem leitura registrada neste ano — ainda.', 540, 880, {
         tamanho: 52, minimo: 36, peso: 600, display: true,
         maxLargura: 880, maxLinhas: 3
       });
@@ -1471,7 +2113,7 @@ const Retrospectiva = (() => {
     });
 
     // Rodapé com a marca em todas as cenas.
-    const textoRodape = contexto.marca + ' · retrospectiva ' + resumo.ano;
+    const textoRodape = contexto.marca + ' · retrospectiva · ' + rotuloPeriodo(resumo);
     ctx.font = fonteVideo(34, 600);
     const larguraTexto = ctx.measureText(textoRodape).width;
     if (contexto.logo && contexto.logo.width) {
@@ -1529,8 +2171,14 @@ const Retrospectiva = (() => {
         (escolhida && String(c.id) === String(escolhida.id) ? ' selected' : '') +
         '>' + esc(rotuloCitacao(c)) + '</option>').join('') + '</optgroup>';
     };
-    html += grupo('Citações de ' + resumo.ano, citacoes.filter((c) => c.ano === resumo.ano));
-    html += grupo('De outros anos', citacoes.filter((c) => c.ano !== resumo.ano));
+    if (ehMes(resumo)) {
+      const doMes = (c) => c.ano === resumo.ano && c.mes === resumo.mes;
+      html += grupo('Citações de ' + rotuloPeriodo(resumo), citacoes.filter(doMes));
+      html += grupo('De outros meses', citacoes.filter((c) => !doMes(c)));
+    } else {
+      html += grupo('Citações de ' + resumo.ano, citacoes.filter((c) => c.ano === resumo.ano));
+      html += grupo('De outros anos', citacoes.filter((c) => c.ano !== resumo.ano));
+    }
     if (termo && !citacoes.length) {
       html += '<option value="" disabled>Nenhuma citação encontrada</option>';
     }
@@ -1595,7 +2243,8 @@ const Retrospectiva = (() => {
     }
     ['retro-video-anterior', 'retro-video-proximo', 'retro-baixar-cartoes',
       'retro-citacao-select', 'retro-citacao-busca',
-      'retrospectiva-ano-select', 'retro-nome-input'].forEach((id) => {
+      'retrospectiva-ano-select', 'retrospectiva-mes-input',
+      'retro-nome-input'].forEach((id) => {
       const b = document.getElementById(id);
       if (b) b.disabled = estadoVideo.gravando;
     });
@@ -1712,7 +2361,7 @@ const Retrospectiva = (() => {
     const seletorCitacao = document.getElementById('retro-citacao-select');
     if (seletorCitacao) {
       seletorCitacao.addEventListener('change', () => {
-        salvarCitacaoEscolhida(resumo.ano, seletorCitacao.value || null);
+        salvarCitacaoEscolhida(resumo, seletorCitacao.value || null);
         const escolhida = citacaoEscolhida(resumo);
         const aviso = document.getElementById('retro-citacao-aviso');
         if (aviso) aviso.hidden = !(escolhida && citacaoLonga(escolhida));
@@ -1757,8 +2406,9 @@ const Retrospectiva = (() => {
   function urlsCapasVideo(resumo) {
     const urls = new Set();
     (resumo.capas || []).forEach((c) => { if (c && c.capa) urls.add(c.capa); });
-    [resumo.livroDoAno, resumo.livroMaisTempo, resumo.diaRecorde && resumo.diaRecorde.livro,
-      citacaoEscolhida(resumo)]
+    [resumo.livroDoAno, resumo.livroDoMes, resumo.livroMaisTempo,
+      resumo.diaRecorde && resumo.diaRecorde.livro, citacaoEscolhida(resumo)]
+      .concat(Array.isArray(resumo.livrosAtuais) ? resumo.livrosAtuais : [])
       .forEach((livro) => { if (livro && livro.capa) urls.add(livro.capa); });
     return Array.from(urls);
   }
@@ -2050,11 +2700,14 @@ const Retrospectiva = (() => {
           Util.toast('Erro ao gerar o vídeo. Tente os cartões como imagens.', 'danger');
           return;
         }
-        const nomeArquivo = 'retrospectiva-leitura-' + resumoAtual.ano + '.' + formato.extensao;
+        const sufixoPeriodo = ehMes(resumoAtual)
+          ? resumoAtual.ano + '-' + String(resumoAtual.mes).padStart(2, '0')
+          : String(resumoAtual.ano);
+        const nomeArquivo = 'retrospectiva-leitura-' + sufixoPeriodo + '.' + formato.extensao;
         const arquivo = new File([blob], nomeArquivo, { type: tipo });
         if (modo === 'compartilhar' && navigator.canShare && navigator.canShare({ files: [arquivo] })) {
           try {
-            await navigator.share({ files: [arquivo], title: 'Retrospectiva de leitura ' + resumoAtual.ano });
+            await navigator.share({ files: [arquivo], title: 'Retrospectiva de leitura · ' + rotuloPeriodo(resumoAtual) });
             return;
           } catch (e) {
             if (e && e.name === 'AbortError') return;
@@ -2120,7 +2773,9 @@ const Retrospectiva = (() => {
           cenas[i].inicio + cenas[i].duracao - 0.45, contexto);
         const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
         if (!blob) throw new Error('Não foi possível gerar o cartão.');
-        baixarBlobVideo(blob, 'retrospectiva-' + resumoAtual.ano + '-cartao-' +
+        baixarBlobVideo(blob, 'retrospectiva-' + (ehMes(resumoAtual)
+          ? resumoAtual.ano + '-' + String(resumoAtual.mes).padStart(2, '0')
+          : resumoAtual.ano) + '-cartao-' +
           String(i + 1).padStart(2, '0') + '-de-' + String(cenas.length).padStart(2, '0') + '.png');
         await new Promise((resolve) => setTimeout(resolve, 350));
       }
@@ -2143,7 +2798,8 @@ const Retrospectiva = (() => {
   }
 
   return { init, _formatos: FORMATOS, _planejarLayout: planejarLayout, _cartaoHtml: cartaoHtml, _ajustarParaCaber: ajustarParaCaber,
-    _video: { VIDEO, montarCenas, duracaoTotal, cenaEm, escolherMimeVideo, desenharQuadro, comparacoesTexto,
+    _video: { VIDEO, montarCenas, montarCenasMes, duracaoTotal, cenaEm, escolherMimeVideo, desenharQuadro, comparacoesTexto,
+      comparacaoMesLinhas, rotuloPeriodo, mesAnteriorPadrao, parseMesInput,
       duracaoCitacao, citacaoLonga, planejarCitacao, quebrarTextoCompleto, nomesDoTopo, juntarNomes, detalheTopo,
       corrigirDuracaoMp4, corrigirDuracaoWebm, corrigirDuracaoVideo } };
 })();

@@ -310,3 +310,7 @@
    linhas — nunca cortar um dos empatados. */
 .retro-destaque-valor-longo { font-size: 11.5px; -webkit-line-clamp: 4; }
 .retro-cartao.retro-ajuste-2 .retro-destaque-valor-longo { -webkit-line-clamp: 3; }
+
+/* Retrospectiva do mês: seletor de mês no cabeçalho do modal. */
+#modal-retrospectiva .modal-header { flex-wrap: wrap; gap: 0.5rem; }
+.retro-mes-input { max-width: 175px; width: auto; }
