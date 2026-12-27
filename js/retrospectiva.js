@@ -25,7 +25,8 @@ const Retrospectiva = (() => {
   const cacheImagensVideo = new Map(); // url da capa -> HTMLImageElement (ou null)
   const estadoVideo = {
     cenas: [], tempo: 0, tocando: false, gravando: false,
-    inicioRelogio: 0, tempoBase: 0, raf: 0, logo: null, ultimoSegundoGravacao: -1
+    inicioRelogio: 0, tempoBase: 0, raf: 0, logo: null, ultimoSegundoGravacao: -1,
+    inicioGravacao: 0, totalGravacao: 0, motivoCancelamento: ''
   };
 
   function init() {
@@ -1593,7 +1594,8 @@ const Retrospectiva = (() => {
       play.disabled = estadoVideo.gravando;
     }
     ['retro-video-anterior', 'retro-video-proximo', 'retro-baixar-cartoes',
-      'retro-citacao-select', 'retro-citacao-busca'].forEach((id) => {
+      'retro-citacao-select', 'retro-citacao-busca',
+      'retrospectiva-ano-select', 'retro-nome-input'].forEach((id) => {
       const b = document.getElementById(id);
       if (b) b.disabled = estadoVideo.gravando;
     });
@@ -1628,8 +1630,11 @@ const Retrospectiva = (() => {
         const botao = document.getElementById(estadoVideo.modoGravacao === 'compartilhar'
           ? 'btn-compartilhar-retrospectiva' : 'btn-baixar-retrospectiva');
         if (botao) {
-          botao.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Gerando vídeo… ' +
-            Math.round((estadoVideo.tempo / total) * 100) + '%';
+          const cenaAtual = cenaEm(estadoVideo.cenas, estadoVideo.tempo);
+          botao.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Gerando vídeo… cena ' +
+            ((cenaAtual ? cenaAtual.indice : 0) + 1) + ' de ' + estadoVideo.cenas.length +
+            ' · ' + Math.floor(estadoVideo.tempo) + 's de ' + Math.round(total) + 's (' +
+            Math.round((estadoVideo.tempo / total) * 100) + '%)';
         }
       }
     }
@@ -1657,12 +1662,23 @@ const Retrospectiva = (() => {
     desenharPreviaVideo();
   }
 
-  function pararVideo() {
+  function pararVideo(motivo) {
     estadoVideo.tocando = false;
     cancelAnimationFrame(estadoVideo.raf);
     if (estadoVideo.gravando && estadoVideo.gravador) {
       estadoVideo.cancelarGravacao = true;
+      estadoVideo.motivoCancelamento = motivo || '';
       try { estadoVideo.gravador.stop(); } catch (e) { /* já parou */ }
+    }
+  }
+
+  // Com a tela oculta o navegador congela a animação (rAF) e o vídeo
+  // sairia com cenas puladas: melhor cancelar avisando do que
+  // entregar arquivo parcial em silêncio.
+  function aoOcultarTela() {
+    if (document.hidden && estadoVideo.gravando) {
+      pararVideo('A geração foi interrompida porque a tela saiu de foco. ' +
+        'Deixe o app aberto e visível durante a geração e tente de novo.');
     }
   }
 
@@ -1796,6 +1812,182 @@ const Retrospectiva = (() => {
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   }
 
+
+  // ---------- Duração no contêiner do vídeo ----------
+  // O MediaRecorder grava MP4 fragmentado (e WebM) sem escrever a
+  // duração total nos metadados: mvhd/tkhd/mdhd saem zerados e a
+  // galeria do Android/Instagram mostra um valor errado (o Eder viu
+  // "3 segundos" num vídeo de ~40s completo). Como sabemos a duração
+  // real das cenas, escrevemos esse valor nos metadados antes de
+  // entregar o arquivo. Funções puras sobre ArrayBuffer, testáveis
+  // fora do navegador; qualquer formato inesperado devolve o buffer
+  // original, sem quebrar a entrega.
+  function corrigirDuracaoMp4(buffer, segundos) {
+    try {
+      const dados = new DataView(buffer);
+      const total = dados.byteLength;
+      const tipoEm = (pos) => String.fromCharCode(
+        dados.getUint8(pos), dados.getUint8(pos + 1),
+        dados.getUint8(pos + 2), dados.getUint8(pos + 3));
+      // Primeira passada: escala de tempo do filme (mvhd), que o tkhd usa.
+      let escalaFilme = 1000;
+      const acharEscala = (inicio, fim) => {
+        let pos = inicio;
+        while (pos + 8 <= fim) {
+          let tamanho = dados.getUint32(pos);
+          const tipo = tipoEm(pos + 4);
+          let cabecalho = 8;
+          if (tamanho === 1) { tamanho = Number(dados.getBigUint64(pos + 8)); cabecalho = 16; }
+          if (tamanho === 0) tamanho = fim - pos;
+          if (tamanho < cabecalho || pos + tamanho > fim) return;
+          if (tipo === 'mvhd') {
+            const versao = dados.getUint8(pos + cabecalho);
+            escalaFilme = dados.getUint32(pos + cabecalho + (versao === 1 ? 20 : 12)) || 1000;
+            return;
+          }
+          if (tipo === 'moov') acharEscala(pos + cabecalho, pos + tamanho);
+          pos += tamanho;
+        }
+      };
+      acharEscala(0, total);
+      const escreverDuracao = (pos, cabecalho, escala, desloc32, desloc64) => {
+        const versao = dados.getUint8(pos + cabecalho);
+        const valor = Math.round(escala * segundos);
+        if (versao === 1) {
+          if (dados.setBigUint64) dados.setBigUint64(pos + cabecalho + desloc64, BigInt(valor));
+          else {
+            dados.setUint32(pos + cabecalho + desloc64, Math.floor(valor / 4294967296));
+            dados.setUint32(pos + cabecalho + desloc64 + 4, valor >>> 0);
+          }
+        } else {
+          dados.setUint32(pos + cabecalho + desloc32, valor >>> 0);
+        }
+      };
+      const recipientes = ['moov', 'trak', 'mdia', 'mvex', 'edts'];
+      const percorrer = (inicio, fim) => {
+        let pos = inicio;
+        while (pos + 8 <= fim) {
+          let tamanho = dados.getUint32(pos);
+          const tipo = tipoEm(pos + 4);
+          let cabecalho = 8;
+          if (tamanho === 1) { tamanho = Number(dados.getBigUint64(pos + 8)); cabecalho = 16; }
+          if (tamanho === 0) tamanho = fim - pos;
+          if (tamanho < cabecalho || pos + tamanho > fim) return;
+          if (tipo === 'mvhd') {
+            escreverDuracao(pos, cabecalho, escalaFilme, 16, 24);
+          } else if (tipo === 'tkhd') {
+            escreverDuracao(pos, cabecalho, escalaFilme, 20, 28);
+          } else if (tipo === 'mdhd') {
+            const versao = dados.getUint8(pos + cabecalho);
+            const escala = dados.getUint32(pos + cabecalho + (versao === 1 ? 20 : 12)) || escalaFilme;
+            escreverDuracao(pos, cabecalho, escala, 16, 24);
+          } else if (tipo === 'mehd') {
+            escreverDuracao(pos, cabecalho, escalaFilme, 4, 4);
+          } else if (recipientes.includes(tipo)) {
+            percorrer(pos + cabecalho, pos + tamanho);
+          }
+          pos += tamanho;
+        }
+      };
+      percorrer(0, total);
+      return buffer;
+    } catch (e) {
+      return buffer;
+    }
+  }
+
+  // WebM (EBML): escreve a duração no elemento Duration do Info do
+  // Segment, quando ele existe (o Chrome o grava zerado/ausente e os
+  // players mostram duração errada ou infinita). Sem o elemento,
+  // devolve o buffer original.
+  function corrigirDuracaoWebm(buffer, segundos) {
+    try {
+      const bytes = new Uint8Array(buffer);
+      const dados = new DataView(buffer);
+      const lerVint = (pos, manterMarcador) => {
+        if (pos >= bytes.length) return null;
+        const primeiro = bytes[pos];
+        let mascara = 0x80, comprimento = 1;
+        while (comprimento <= 8 && !(primeiro & mascara)) { mascara >>= 1; comprimento++; }
+        if (comprimento > 8 || pos + comprimento > bytes.length) return null;
+        let valor = manterMarcador ? primeiro : (primeiro & (mascara - 1));
+        for (let i = 1; i < comprimento; i++) valor = valor * 256 + bytes[pos + i];
+        return { valor, comprimento };
+      };
+      const lerElemento = (pos) => {
+        const id = lerVint(pos, true);
+        if (!id) return null;
+        const tamanho = lerVint(pos + id.comprimento, false);
+        if (!tamanho) return null;
+        const inicioDados = pos + id.comprimento + tamanho.comprimento;
+        const desconhecido = tamanho.valor === Math.pow(2, 7 * tamanho.comprimento) - 1;
+        return { id: id.valor, inicioDados, tamanho: desconhecido ? -1 : tamanho.valor };
+      };
+      // Segment (0x18538067) pode vir depois do cabeçalho EBML.
+      let pos = 0, segment = null;
+      while (pos < bytes.length) {
+        const el = lerElemento(pos);
+        if (!el) return buffer;
+        if (el.id === 0x18538067) { segment = el; break; }
+        if (el.tamanho < 0) return buffer;
+        pos = el.inicioDados + el.tamanho;
+      }
+      if (!segment) return buffer;
+      const fimSegment = segment.tamanho < 0 ? bytes.length
+        : Math.min(bytes.length, segment.inicioDados + segment.tamanho);
+      pos = segment.inicioDados;
+      while (pos < fimSegment) {
+        const el = lerElemento(pos);
+        if (!el) return buffer;
+        const fimEl = el.tamanho < 0 ? fimSegment
+          : Math.min(fimSegment, el.inicioDados + el.tamanho);
+        if (el.id === 0x1549A966) { // Info
+          let escala = 1000000; // TimecodeScale padrão (ns)
+          let duracaoEl = null;
+          let p = el.inicioDados;
+          while (p < fimEl) {
+            const filho = lerElemento(p);
+            if (!filho || filho.tamanho < 0) break;
+            if (filho.id === 0x2AD7B1) { // TimecodeScale
+              escala = 0;
+              for (let i = 0; i < filho.tamanho; i++) {
+                escala = escala * 256 + bytes[filho.inicioDados + i];
+              }
+              if (!escala) escala = 1000000;
+            } else if (filho.id === 0x4489) { // Duration
+              duracaoEl = filho;
+            }
+            p = filho.inicioDados + filho.tamanho;
+          }
+          if (duracaoEl && (duracaoEl.tamanho === 4 || duracaoEl.tamanho === 8)) {
+            const valor = segundos * 1e9 / escala;
+            if (duracaoEl.tamanho === 4) dados.setFloat32(duracaoEl.inicioDados, valor);
+            else dados.setFloat64(duracaoEl.inicioDados, valor);
+          }
+          return buffer;
+        }
+        if (el.tamanho < 0) return buffer;
+        pos = fimEl;
+      }
+      return buffer;
+    } catch (e) {
+      return buffer;
+    }
+  }
+
+  async function corrigirDuracaoVideo(blob, formato, segundos) {
+    try {
+      if (!blob || !formato || !(segundos > 0) || !blob.arrayBuffer) return blob;
+      const buffer = await blob.arrayBuffer();
+      const corrigido = formato.extensao === 'mp4'
+        ? corrigirDuracaoMp4(buffer, segundos)
+        : corrigirDuracaoWebm(buffer, segundos);
+      return new Blob([corrigido], { type: blob.type });
+    } catch (e) {
+      return blob;
+    }
+  }
+
   async function gerarVideo(modo) {
     if (!resumoAtual || estadoVideo.gravando) return;
     const canvas = document.getElementById('retro-video-canvas');
@@ -1806,7 +1998,10 @@ const Retrospectiva = (() => {
     }
     estadoVideo.gravando = true;
     estadoVideo.cancelarGravacao = false;
+    estadoVideo.motivoCancelamento = '';
     estadoVideo.modoGravacao = modo;
+    estadoVideo.totalGravacao = duracaoTotal(estadoVideo.cenas);
+    document.addEventListener('visibilitychange', aoOcultarTela);
     estadoVideo.ultimoSegundoGravacao = -1;
     definirBotoesAtivos(true);
     atualizarControlesVideo();
@@ -1828,17 +2023,29 @@ const Retrospectiva = (() => {
       };
       gravador.onstop = async () => {
         const cancelado = estadoVideo.cancelarGravacao;
+        const motivo = estadoVideo.motivoCancelamento;
+        const segundosGravados = estadoVideo.inicioGravacao
+          ? (performance.now() - estadoVideo.inicioGravacao) / 1000 : 0;
+        document.removeEventListener('visibilitychange', aoOcultarTela);
         estadoVideo.gravando = false;
         estadoVideo.gravador = null;
         definirBotoesAtivos(!!resumoAtual);
         atualizarControlesVideo();
         desenharPreviaVideo();
         if (cancelado) {
-          Util.toast('Geração do vídeo cancelada.', 'warning');
+          Util.toast(motivo || 'Geração do vídeo cancelada.', 'warning');
+          return;
+        }
+        // Nunca entregar arquivo parcial em silêncio: se a gravação
+        // durou bem menos que as cenas, algo interrompeu no meio.
+        if (segundosGravados < estadoVideo.totalGravacao - 1.5) {
+          Util.toast('A geração foi interrompida no meio e o vídeo sairia incompleto. ' +
+            'Deixe esta tela aberta e tente de novo.', 'warning');
           return;
         }
         const tipo = formato.mime.split(';')[0];
-        const blob = new Blob(pedacos, { type: tipo });
+        const blobBruto = new Blob(pedacos, { type: tipo });
+        const blob = await corrigirDuracaoVideo(blobBruto, formato, estadoVideo.totalGravacao);
         if (!blob.size) {
           Util.toast('Erro ao gerar o vídeo. Tente os cartões como imagens.', 'danger');
           return;
@@ -1859,6 +2066,7 @@ const Retrospectiva = (() => {
           : 'Vídeo baixado!', 'success');
       };
       gravador.onerror = () => {
+        document.removeEventListener('visibilitychange', aoOcultarTela);
         estadoVideo.gravando = false;
         estadoVideo.gravador = null;
         definirBotoesAtivos(!!resumoAtual);
@@ -1867,10 +2075,12 @@ const Retrospectiva = (() => {
       };
       estadoVideo.tempo = 0;
       desenharPreviaVideo();
+      estadoVideo.inicioGravacao = performance.now();
       gravador.start(250);
       tocarVideo();
     } catch (e) {
       console.error(e);
+      document.removeEventListener('visibilitychange', aoOcultarTela);
       estadoVideo.gravando = false;
       estadoVideo.gravador = null;
       definirBotoesAtivos(!!resumoAtual);
@@ -1934,5 +2144,6 @@ const Retrospectiva = (() => {
 
   return { init, _formatos: FORMATOS, _planejarLayout: planejarLayout, _cartaoHtml: cartaoHtml, _ajustarParaCaber: ajustarParaCaber,
     _video: { VIDEO, montarCenas, duracaoTotal, cenaEm, escolherMimeVideo, desenharQuadro, comparacoesTexto,
-      duracaoCitacao, citacaoLonga, planejarCitacao, quebrarTextoCompleto, nomesDoTopo, juntarNomes, detalheTopo } };
+      duracaoCitacao, citacaoLonga, planejarCitacao, quebrarTextoCompleto, nomesDoTopo, juntarNomes, detalheTopo,
+      corrigirDuracaoMp4, corrigirDuracaoWebm, corrigirDuracaoVideo } };
 })();
