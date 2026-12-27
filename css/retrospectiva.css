@@ -269,3 +269,28 @@
 .retro-vazio-icone { font-size: 2.6rem; margin-bottom: 0.6rem; }
 .retro-vazio h4 { color: var(--text-primary); }
 .retro-vazio p { max-width: 42ch; margin: 0 auto; line-height: 1.55; }
+
+/* ---------- Vídeo animado (canvas 1080×1920, prévia reduzida) ---------- */
+.retro-video-wrap { display: flex; justify-content: center; }
+.retro-video-canvas {
+  width: min(100%, 360px); aspect-ratio: 9 / 16; height: auto; display: block;
+  border-radius: var(--radius, 10px); box-shadow: var(--shadow-md);
+  background: #2B2721;
+}
+.retro-video-controles {
+  display: flex; align-items: center; justify-content: center;
+  gap: 0.6rem; margin-top: 0.85rem;
+}
+.retro-video-btn {
+  min-width: 52px; min-height: 48px; padding: 0.55rem 1rem;
+  border-radius: 999px; border: 1px solid var(--border-color);
+  background: var(--bg-card); color: var(--text-primary);
+  font-weight: 600; font-size: 0.95rem; cursor: pointer; transition: var(--transition);
+}
+.retro-video-btn:hover:not(:disabled) { border-color: var(--primary); }
+.retro-video-btn:disabled { opacity: 0.55; cursor: default; }
+.retro-video-btn-play { background: var(--primary); border-color: var(--primary); color: #FFFEFB; }
+.retro-video-cena {
+  text-align: center; color: var(--text-secondary);
+  font-size: 0.88rem; margin: 0.55rem 0 0;
+}

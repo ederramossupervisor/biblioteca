@@ -1899,18 +1899,29 @@ const API = (() => {
     let minutosAno = 0, paginasViaSessoes = 0;
     const diasUnicos = new Set();
     const paginasPorMes = new Array(12).fill(0);
-    const porLivroAno = {}; // livro_id -> { minutos, paginas } no ano
+    const porLivroAno = {}; // livro_id -> { minutos, paginas, sessoes } no ano
+    const porDiaAno = {}; // 'YYYY-MM-DD' -> { paginas, minutos, sessoes, porLivro }
     sessRaw.forEach((r) => {
       const d = r.data ? parseDataLocal(r.data) : null;
       if (!(d && !isNaN(d.getTime()) && d.getFullYear() === ano)) return;
       const tempo = Number(r.tempo) || 0, paginas = Number(r.paginas_lidas) || 0;
       minutosAno += tempo; paginasViaSessoes += paginas;
-      diasUnicos.add(formatDataLocal(d));
+      const chaveDia = formatDataLocal(d);
+      diasUnicos.add(chaveDia);
       paginasPorMes[d.getMonth()] += paginas;
+      if (!porDiaAno[chaveDia]) porDiaAno[chaveDia] = { paginas: 0, minutos: 0, sessoes: 0, porLivro: {} };
+      porDiaAno[chaveDia].paginas += paginas;
+      porDiaAno[chaveDia].minutos += tempo;
+      porDiaAno[chaveDia].sessoes += 1;
       if (r.livro_id) {
-        if (!porLivroAno[r.livro_id]) porLivroAno[r.livro_id] = { minutos: 0, paginas: 0 };
+        if (!porLivroAno[r.livro_id]) porLivroAno[r.livro_id] = { minutos: 0, paginas: 0, sessoes: 0 };
         porLivroAno[r.livro_id].minutos += tempo;
         porLivroAno[r.livro_id].paginas += paginas;
+        porLivroAno[r.livro_id].sessoes += 1;
+        const doDia = porDiaAno[chaveDia].porLivro;
+        if (!doDia[r.livro_id]) doDia[r.livro_id] = { paginas: 0, minutos: 0 };
+        doDia[r.livro_id].paginas += paginas;
+        doDia[r.livro_id].minutos += tempo;
       }
     });
     const diasComLeitura = diasUnicos.size;
@@ -1972,6 +1983,78 @@ const API = (() => {
         leituraMaisRapida = { ...resumoLivro(l), velocidade, paginas, minutos };
       }
     });
+
+    // Vídeo da retrospectiva: livro que mais ocupou o ano e dia recorde,
+    // só a partir das sessões registradas no ano (sem inventar nada).
+    // Obra em volumes soma os volumes, como na contagem do cartaz;
+    // série/coleção continua livro a livro. Sem sessão suficiente, vem
+    // null e a cena correspondente simplesmente não entra no vídeo.
+    const livroPorId = {};
+    (livrosRaw || []).forEach((l) => { if (l.id) livroPorId[l.id] = l; });
+    const grupoDoLivro = (l) => {
+      if (!l) return null;
+      const volume = _ehVolume(l);
+      return {
+        chave: volume ? 'obra:' + _chaveObra(l) : 'livro:' + l.id,
+        titulo: (volume ? (l.obra || l.titulo) : l.titulo || '').toString().trim(),
+        autor: (l.autor || '').toString().trim(),
+        capa: l.url_capa || l.imagem_capa || ''
+      };
+    };
+    let livroMaisTempo = null;
+    {
+      const grupos = {};
+      Object.entries(porLivroAno).forEach(([livroId, s]) => {
+        const grupo = grupoDoLivro(livroPorId[livroId]);
+        if (!grupo || !(s.minutos > 0)) return;
+        if (!grupos[grupo.chave]) {
+          grupos[grupo.chave] = { ...grupo, minutos: 0, paginas: 0, sessoes: 0, capaMinutos: -1 };
+        }
+        const g = grupos[grupo.chave];
+        g.minutos += s.minutos;
+        g.paginas += s.paginas;
+        g.sessoes += s.sessoes;
+        // Capa do volume que mais ocupou o ano (a mais reconhecível).
+        if (grupo.capa && s.minutos > g.capaMinutos) { g.capa = grupo.capa; g.capaMinutos = s.minutos; }
+      });
+      const melhor = Object.values(grupos).sort((a, b) =>
+        (b.minutos - a.minutos) || (b.paginas - a.paginas))[0];
+      if (melhor) {
+        livroMaisTempo = {
+          titulo: melhor.titulo, autor: melhor.autor, capa: melhor.capa || '',
+          minutos: melhor.minutos, horas: Math.round((melhor.minutos / 60) * 10) / 10,
+          paginas: melhor.paginas, sessoes: melhor.sessoes
+        };
+      }
+    }
+    let diaRecorde = null;
+    {
+      const melhorDia = Object.entries(porDiaAno)
+        .filter(([, dia]) => dia.paginas > 0)
+        .sort((a, b) => (b[1].paginas - a[1].paginas) || (b[1].minutos - a[1].minutos))[0];
+      if (melhorDia) {
+        const [data, dia] = melhorDia;
+        // Livro predominante do dia: mais páginas naquele dia; só entra
+        // se identificável no cadastro, sem chutar.
+        const predominante = Object.entries(dia.porLivro)
+          .filter(([livroId, s]) => s.paginas > 0 && livroPorId[livroId])
+          .sort((a, b) => (b[1].paginas - a[1].paginas) || (b[1].minutos - a[1].minutos))[0];
+        let livroDoDia = null;
+        if (predominante) {
+          const grupo = grupoDoLivro(livroPorId[predominante[0]]);
+          if (grupo) {
+            livroDoDia = {
+              titulo: grupo.titulo, autor: grupo.autor, capa: grupo.capa,
+              paginas: predominante[1].paginas, minutos: predominante[1].minutos
+            };
+          }
+        }
+        diaRecorde = {
+          data, paginas: dia.paginas, minutos: dia.minutos,
+          sessoes: dia.sessoes, livro: livroDoDia
+        };
+      }
+    }
 
     // Conquistas: conta pela data registrada. Reconhecimentos retroativos
     // podem concentrar datas no ano em que o sistema passou a registrar;
@@ -2042,6 +2125,8 @@ const API = (() => {
       livroDoAno: resumoLivro(livroDoAno),
       maiorLivro: maiorLivro && maiorLivro.numPag > 0 ? resumoLivro(maiorLivro) : null,
       leituraMaisRapida,
+      livroMaisTempo,
+      diaRecorde,
       ritmo: { paginasPorMes, melhorMes, maiorSequencia },
       conquistas
     };
