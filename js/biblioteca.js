@@ -3,17 +3,66 @@ const Biblioteca = (() => {
   let statusFiltro = '';
   let colecaoFiltro = '';
   let ordemColecao = 'publicacao'; // 'publicacao' | 'leitura' (Etapa 3)
+  let visualizacao = 'grade'; // 'grade' (prateleira visual) | 'lista'
   const filtroColecaoSelect = document.getElementById('biblioteca-filtro-colecao');
   const ordemColecaoSelect = document.getElementById('biblioteca-ordem-colecao');
   const grid = document.getElementById('biblioteca-grid');
   const searchInput = document.getElementById('biblioteca-search');
   const contador = document.getElementById('biblioteca-contador');
+  const btnVerGrade = document.getElementById('biblioteca-ver-grade');
+  const btnVerLista = document.getElementById('biblioteca-ver-lista');
+  const btnLimparFiltros = document.getElementById('biblioteca-limpar-filtros');
 
   async function init() {
     if (!grid) return;
+    try {
+      const salva = Util.getPreference('biblioteca_visualizacao', 'grade');
+      if (salva === 'lista' || salva === 'grade') visualizacao = salva;
+    } catch (_) { /* preferência local indisponível: fica na grade */ }
+    aplicarVisualizacao(false);
     await carregarLivros();
     configurarEventos();
     console.log('✅ Módulo Biblioteca pronto.');
+  }
+
+  function aplicarVisualizacao(salvar = true) {
+    if (grid) {
+      grid.classList.toggle('modo-grade', visualizacao === 'grade');
+      grid.classList.toggle('modo-lista', visualizacao === 'lista');
+    }
+    if (btnVerGrade) {
+      btnVerGrade.classList.toggle('active', visualizacao === 'grade');
+      btnVerGrade.setAttribute('aria-pressed', String(visualizacao === 'grade'));
+    }
+    if (btnVerLista) {
+      btnVerLista.classList.toggle('active', visualizacao === 'lista');
+      btnVerLista.setAttribute('aria-pressed', String(visualizacao === 'lista'));
+    }
+    if (salvar) {
+      try { Util.setPreference('biblioteca_visualizacao', visualizacao); } catch (_) {}
+    }
+  }
+
+  function definirVisualizacao(modo) {
+    if (modo !== 'grade' && modo !== 'lista') return;
+    visualizacao = modo;
+    aplicarVisualizacao(true);
+    aplicarFiltros();
+  }
+
+  function limparFiltros() {
+    statusFiltro = '';
+    colecaoFiltro = '';
+    ordemColecao = 'publicacao';
+    if (searchInput) searchInput.value = '';
+    if (filtroColecaoSelect) filtroColecaoSelect.value = '';
+    if (ordemColecaoSelect) ordemColecaoSelect.value = 'publicacao';
+    document.querySelectorAll('#biblioteca-filtros-status .chip-filtro').forEach(chip => {
+      const ativo = !chip.dataset.status;
+      chip.classList.toggle('active', ativo);
+      chip.setAttribute('aria-pressed', String(ativo));
+    });
+    aplicarFiltros();
   }
 
   async function carregarLivros() {
@@ -72,12 +121,20 @@ const Biblioteca = (() => {
 
     document.querySelectorAll('#biblioteca-filtros-status .chip-filtro').forEach(chip => {
       chip.addEventListener('click', () => {
-        document.querySelectorAll('#biblioteca-filtros-status .chip-filtro').forEach(c => c.classList.remove('active'));
+        document.querySelectorAll('#biblioteca-filtros-status .chip-filtro').forEach(c => {
+          c.classList.remove('active');
+          c.setAttribute('aria-pressed', 'false');
+        });
         chip.classList.add('active');
+        chip.setAttribute('aria-pressed', 'true');
         statusFiltro = chip.dataset.status || '';
         aplicarFiltros();
       });
     });
+
+    if (btnVerGrade) btnVerGrade.addEventListener('click', () => definirVisualizacao('grade'));
+    if (btnVerLista) btnVerLista.addEventListener('click', () => definirVisualizacao('lista'));
+    if (btnLimparFiltros) btnLimparFiltros.addEventListener('click', limparFiltros);
 
     // Botão flutuante de adicionar livro (canto da página Biblioteca)
     const btnFabAdicionar = document.getElementById('btn-fab-adicionar-livro');
@@ -136,18 +193,44 @@ const Biblioteca = (() => {
     }
   }
 
+  function correspondeBusca(livro, termo) {
+    if (!termo) return true;
+    return textoSeguro(livro.Título).includes(termo) ||
+      textoSeguro(livro.Subtítulo).includes(termo) ||
+      textoSeguro(livro.Obra).includes(termo) ||
+      colecoesDoLivro(livro).some(c => textoSeguro(c.nome).includes(termo) || textoSeguro(c.seriePai).includes(termo)) ||
+      textoSeguro(livro.Autor).includes(termo) ||
+      textoSeguro(livro.Tags).includes(termo);
+  }
+
+  function atualizarContadoresStatus(base) {
+    // Semântica: os contadores respeitam a busca e a coleção/série atuais,
+    // mas ignoram o chip de status selecionado. Assim cada número mostra
+    // quantos livros apareceriam ao tocar naquele chip, sem mudar a busca.
+    document.querySelectorAll('[data-contador-status]').forEach(el => {
+      const status = el.dataset.contadorStatus || '';
+      const total = status ? base.filter(l => l.Status === status).length : base.length;
+      el.textContent = String(total);
+      const chip = el.closest('.chip-filtro');
+      if (chip) {
+        const rotulo = status || 'Todos';
+        chip.setAttribute('aria-label', `${rotulo}: ${total} ${total === 1 ? 'livro' : 'livros'}`);
+      }
+    });
+  }
+
   function aplicarFiltros() {
     atualizarOpcoesColecao();
-    let filtrados = [...livros];
+    let base = [...livros];
 
     if (colecaoFiltro) {
       const chave = chaveColecao(colecaoFiltro);
-      filtrados = filtrados.filter(l => !!entradaColecao(l, chave));
+      base = base.filter(l => !!entradaColecao(l, chave));
     }
     // Seletor de ordem só aparece dentro de uma coleção com ordem de leitura.
     if (ordemColecaoSelect) {
       const chaveAtual = chaveColecao(colecaoFiltro);
-      const temOrdemLeitura = !!colecaoFiltro && filtrados.some(l => {
+      const temOrdemLeitura = !!colecaoFiltro && base.some(l => {
         const e = entradaColecao(l, chaveAtual);
         return e && e.ordemLeitura != null;
       });
@@ -158,21 +241,12 @@ const Biblioteca = (() => {
       }
     }
 
-    if (statusFiltro) {
-      filtrados = filtrados.filter(l => l.Status === statusFiltro);
-    }
+    const termo = searchInput ? searchInput.value.trim().toLowerCase() : '';
+    if (termo) base = base.filter(l => correspondeBusca(l, termo));
 
-    const termo = searchInput.value.toLowerCase();
-    if (termo) {
-      filtrados = filtrados.filter(l =>
-        textoSeguro(l.Título).includes(termo) ||
-        textoSeguro(l.Subtítulo).includes(termo) ||
-        textoSeguro(l.Obra).includes(termo) ||
-        colecoesDoLivro(l).some(c => textoSeguro(c.nome).includes(termo) || textoSeguro(c.seriePai).includes(termo)) ||
-        textoSeguro(l.Autor).includes(termo) ||
-        textoSeguro(l.Tags).includes(termo)
-      );
-    }
+    atualizarContadoresStatus(base);
+
+    let filtrados = statusFiltro ? base.filter(l => l.Status === statusFiltro) : [...base];
 
     if (colecaoFiltro) {
       // Dentro da coleção/série: ordem de publicação (nº) ou de leitura,
@@ -201,21 +275,34 @@ const Biblioteca = (() => {
       });
     }
 
-    contador.textContent = `${filtrados.length} livro(s) encontrado(s)`;
+    const temFiltro = !!(statusFiltro || colecaoFiltro || termo);
+    if (contador) {
+      if (!livros.length) contador.textContent = 'Nenhum livro cadastrado';
+      else if (temFiltro) contador.textContent = `${filtrados.length} de ${livros.length} ${livros.length === 1 ? 'livro' : 'livros'}`;
+      else contador.textContent = `${livros.length} ${livros.length === 1 ? 'livro' : 'livros'} na biblioteca`;
+    }
+    if (btnLimparFiltros) btnLimparFiltros.classList.toggle('d-none', !temFiltro);
     renderizarGrade(filtrados);
   }
 
-  // Renderiza estrelas (1 a 5) como ícones Font Awesome
+  function escaparAtributo(valor) {
+    return String(valor === null || valor === undefined ? '' : valor)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  // Renderiza estrelas (1 a 5). Editáveis são botões de verdade: foco,
+  // teclado e toque funcionam sem abrir o modal do card.
   function renderizarEstrelas(nota, livroID, editavel = false) {
-    const notaNum = Math.round(Number(nota)) || 0; // garante inteiro 0-5
-    const maxEstrelas = 5;
-    let html = '<span class="estrelas-container" style="display:inline-flex; gap:2px; align-items:center;">';
-    for (let i = 1; i <= maxEstrelas; i++) {
+    const notaNum = Math.max(0, Math.min(5, Math.round(Number(nota)) || 0));
+    let html = `<span class="estrelas-container" role="group" aria-label="Nota: ${notaNum} de 5 estrelas">`;
+    for (let i = 1; i <= 5; i++) {
       const classe = i <= notaNum ? 'fas fa-star' : 'far fa-star';
       if (editavel) {
-        html += `<i class="${classe} estrela-editavel" data-estrela="${i}" data-livro="${livroID}" style="cursor:pointer; color:#f59e0b; font-size:1rem;" title="${i} estrela(s)"></i>`;
+        const acao = i === notaNum ? 'Remover a nota' : `Avaliar com ${i} ${i === 1 ? 'estrela' : 'estrelas'}`;
+        html += `<button type="button" class="estrela-editavel" data-estrela="${i}" data-livro="${escaparAtributo(livroID)}" aria-label="${acao}" aria-pressed="${i === notaNum}" title="${acao}"><i class="${classe}" aria-hidden="true"></i></button>`;
       } else {
-        html += `<i class="${classe}" style="color:#f59e0b; font-size:0.9rem;"></i>`;
+        html += `<span class="estrela-fixa" aria-hidden="true"><i class="${classe}"></i></span>`;
       }
     }
     html += '</span>';
@@ -226,7 +313,7 @@ const Biblioteca = (() => {
     try {
       await API.enviar({ acao: 'updateBook', id: livroID, book: { nota: novaNota } });
       // Atualiza o cache local
-      const livro = livros.find(l => l.ID === livroID);
+      const livro = livros.find(l => String(l.ID) === String(livroID));
       if (livro) livro.Nota = novaNota;
       Util.toast('Nota atualizada!', 'success');
     } catch (e) {
@@ -248,71 +335,153 @@ const Biblioteca = (() => {
     return `Obra: ${fin} de ${livro.VolumeTotal} volumes finalizados · ${lidas} de ${pag} páginas`;
   }
 
-  function renderizarGrade(livrosFiltrados) {
-  grid.innerHTML = '';
-  if (livrosFiltrados.length === 0) {
-    grid.innerHTML = '<div class="col-12 text-center text-muted py-5">Nenhum livro encontrado</div>';
-    return;
+  function progressoLivro(livro) {
+    const total = Number(livro.NúmeroPáginas) || 0;
+    const lidas = Number(livro.PáginasLidas) || 0;
+    if (total <= 0) return 0;
+    return Math.max(0, Math.min(100, Math.round((lidas / total) * 100)));
   }
 
-  livrosFiltrados.forEach(livro => {
-    const col = document.createElement('div');
-    col.className = 'col-12'; // sempre um por linha
+  function capaHTML(livro, classeExtra = '') {
+    const titulo = livro.Título || 'Sem título';
+    if (livro.URLCapa) {
+      return `<div class="livro-capa ${classeExtra}"><img src="${escaparAtributo(livro.URLCapa)}" alt="Capa de ${escaparAtributo(titulo)}" loading="lazy"></div>`;
+    }
+    return `<div class="livro-capa livro-capa-vazia ${classeExtra}" aria-hidden="true"><i class="fas fa-book"></i><span>${Util.escapeHTML(titulo)}</span></div>`;
+  }
 
-    const progresso = livro.NúmeroPáginas > 0 ? Math.round(((livro.PáginasLidas || 0) / livro.NúmeroPáginas) * 100) : 0;
-    const statusClass = livro.Status === 'Finalizado' ? 'bg-success' : '';
+  function seloStatusHTML(livro) {
+    const status = livro.Status || 'Sem status';
+    const icone = status === 'Finalizado' ? '<i class="fas fa-check" aria-hidden="true"></i> ' : '';
+    return `<span class="badge livro-status ${getStatusBadgeClass(status)}">${icone}${Util.escapeHTML(status)}</span>`;
+  }
 
-    col.innerHTML = `
-      <div class="livro-card livro-card-horizontal" data-id="${livro.ID}">
-        <div class="d-flex align-items-start p-3">
-          <!-- Informações à esquerda -->
-          <div class="flex-grow-1 me-3">
-            <div class="titulo fw-bold mb-1">${Util.escapeHTML(livro.Título) || 'Sem título'}</div>
-            <div class="autor text-muted small mb-2">${Util.escapeHTML(livro.Autor) || 'Desconhecido'}</div>
-            <span class="badge ${getStatusBadgeClass(livro.Status)} me-1">${livro.Status}</span>
-            ${livro.Obra && livro.VolumeTotal > 1 ? `<span class="badge bg-secondary me-1">${Util.escapeHTML(livro.Obra)} · vol. ${livro.VolumeNumero || '?'} de ${livro.VolumeTotal}</span>` : ''}
-            ${colecoesDoLivro(livro).map(c => `<span class="badge ${c.primaria ? 'bg-info text-dark' : 'bg-light text-dark border'} me-1">${Util.escapeHTML(c.nome)}${c.numero ? ' nº ' + c.numero : ''}</span>`).join('')}
-            ${livro.Obra && livro.VolumeTotal > 1 ? `<div class="small text-muted mt-1">${progressoObraTexto(livro)}</div>` : ''}
-            <div class="mt-2">${renderizarEstrelas(livro.Nota, livro.ID, true)}</div>
-          </div>
-          <!-- Capa à direita -->
-          <div class="capa-wrapper-horizontal flex-shrink-0" style="width:70px; height:100px; background:var(--bg-secondary); border-radius:4px; overflow:hidden;">
-            ${livro.URLCapa ? `<img src="${livro.URLCapa}" alt="Capa" loading="lazy" style="width:100%; height:100%; object-fit:cover;">` : '<i class="fas fa-book fa-2x text-muted d-flex align-items-center justify-content-center h-100"></i>'}
-          </div>
-        </div>
-        <!-- Barra de progresso -->
-        <div class="px-3 pb-2">
-          <div class="progress" style="height:6px;" title="${progresso}% concluído">
-            <div class="progress-bar ${statusClass}" role="progressbar" style="width:${progresso}%" aria-valuenow="${progresso}" aria-valuemin="0" aria-valuemax="100"></div>
-          </div>
-          <small class="text-muted">${progresso}% concluído</small>
-        </div>
+  function contextoCurto(livro) {
+    const partes = [];
+    if (livro.Obra && Number(livro.VolumeTotal) > 1) {
+      partes.push(`Vol. ${livro.VolumeNumero || '?'} de ${livro.VolumeTotal}`);
+    }
+    const colecoes = colecoesDoLivro(livro);
+    const principal = colecoes.find(c => c.primaria) || colecoes[0];
+    if (principal) partes.push(`${principal.nome}${principal.numero ? ' nº ' + principal.numero : ''}`);
+    return partes.join(' · ');
+  }
+
+  function badgesCompletasHTML(livro) {
+    const badges = [seloStatusHTML(livro)];
+    if (livro.Obra && Number(livro.VolumeTotal) > 1) {
+      badges.push(`<span class="badge livro-badge-contexto">${Util.escapeHTML(livro.Obra)} · vol. ${Util.escapeHTML(livro.VolumeNumero || '?')} de ${Util.escapeHTML(livro.VolumeTotal)}</span>`);
+    }
+    colecoesDoLivro(livro).forEach(c => {
+      badges.push(`<span class="badge ${c.primaria ? 'livro-badge-colecao' : 'livro-badge-contexto'}">${Util.escapeHTML(c.nome)}${c.numero ? ' nº ' + Util.escapeHTML(c.numero) : ''}</span>`);
+    });
+    return badges.join('');
+  }
+
+  function progressoHTML(livro, compacto = false) {
+    const status = livro.Status || '';
+    const progresso = progressoLivro(livro);
+    if (['Lendo', 'Relendo', 'Pausado'].includes(status)) {
+      const total = Number(livro.NúmeroPáginas) || 0;
+      const lidas = Number(livro.PáginasLidas) || 0;
+      const detalhe = total > 0 ? `${lidas} de ${total} páginas` : 'Progresso ainda sem total de páginas';
+      return `<div class="livro-progresso ${compacto ? 'livro-progresso-compacto' : ''}">
+        <div class="livro-progresso-linha"><span>${progresso}%</span>${compacto ? '' : `<span>${detalhe}</span>`}</div>
+        <div class="progress" role="progressbar" aria-label="Progresso de leitura" aria-valuenow="${progresso}" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" style="width:${progresso}%"></div></div>
       </div>`;
-    grid.appendChild(col);
-  });
+    }
+    if (status === 'Finalizado') {
+      return `<div class="livro-finalizado"><i class="fas fa-circle-check" aria-hidden="true"></i> Leitura concluída${progresso ? ` · ${progresso}%` : ''}</div>`;
+    }
+    return '';
+  }
 
-  // Eventos das estrelas
-  grid.querySelectorAll('.estrela-editavel').forEach(estrela => {
-    estrela.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      const livroID = estrela.dataset.livro;
-      const estrelaClicada = parseInt(estrela.dataset.estrela);
-      const livro = livros.find(l => l.ID === livroID);
-      const notaAtual = Math.round(Number(livro?.Nota)) || 0;
-      const novaNota = (estrelaClicada === notaAtual) ? 0 : estrelaClicada;
-      await atualizarNota(livroID, novaNota);
-      aplicarFiltros();
-    });
-  });
+  function mostrarEstrelasNaGrade(livro) {
+    return (Number(livro.Nota) || 0) > 0 || livro.Status === 'Finalizado';
+  }
 
-  // Clique no card (exceto nas estrelas) abre o modal
-  grid.querySelectorAll('.livro-card').forEach(card => {
-    card.addEventListener('click', (e) => {
-      if (e.target.classList.contains('estrela-editavel')) return;
-      abrirModal(card.dataset.id);
+  function cardGradeHTML(livro) {
+    const titulo = livro.Título || 'Sem título';
+    const contexto = contextoCurto(livro);
+    return `<article class="livro-card livro-card-grade" data-id="${escaparAtributo(livro.ID)}" tabindex="0" role="button" aria-label="Abrir detalhes de ${escaparAtributo(titulo)}">
+      <div class="livro-capa-wrap">${capaHTML(livro)}<span class="livro-status-sobre-capa">${seloStatusHTML(livro)}</span></div>
+      <div class="livro-card-corpo">
+        <h2 class="livro-titulo" title="${escaparAtributo(titulo)}">${Util.escapeHTML(titulo)}</h2>
+        <p class="livro-autor" title="${escaparAtributo(livro.Autor || 'Autor desconhecido')}">${Util.escapeHTML(livro.Autor) || 'Autor desconhecido'}</p>
+        ${contexto ? `<p class="livro-contexto" title="${escaparAtributo(contexto)}">${Util.escapeHTML(contexto)}</p>` : ''}
+        ${progressoHTML(livro, true)}
+        ${mostrarEstrelasNaGrade(livro) ? `<div class="livro-nota">${renderizarEstrelas(livro.Nota, livro.ID, true)}</div>` : ''}
+      </div>
+    </article>`;
+  }
+
+  function cardListaHTML(livro) {
+    const titulo = livro.Título || 'Sem título';
+    return `<article class="livro-card livro-card-lista" data-id="${escaparAtributo(livro.ID)}" tabindex="0" role="button" aria-label="Abrir detalhes de ${escaparAtributo(titulo)}">
+      ${capaHTML(livro)}
+      <div class="livro-card-corpo">
+        <h2 class="livro-titulo">${Util.escapeHTML(titulo)}</h2>
+        <p class="livro-autor">${Util.escapeHTML(livro.Autor) || 'Autor desconhecido'}</p>
+        <div class="livro-badges">${badgesCompletasHTML(livro)}</div>
+        ${livro.Obra && Number(livro.VolumeTotal) > 1 ? `<p class="livro-obra-progresso">${Util.escapeHTML(progressoObraTexto(livro))}</p>` : ''}
+        ${progressoHTML(livro, false)}
+        <div class="livro-nota">${renderizarEstrelas(livro.Nota, livro.ID, true)}</div>
+      </div>
+      <i class="fas fa-chevron-right livro-card-seta" aria-hidden="true"></i>
+    </article>`;
+  }
+
+  function renderizarGrade(livrosFiltrados) {
+    aplicarVisualizacao(false);
+    if (!livrosFiltrados.length) {
+      const bibliotecaVazia = livros.length === 0;
+      grid.innerHTML = `<div class="biblioteca-vazia" role="status">
+        <span class="biblioteca-vazia-icone" aria-hidden="true"><i class="fas ${bibliotecaVazia ? 'fa-book-open' : 'fa-magnifying-glass'}"></i></span>
+        <h2>${bibliotecaVazia ? 'Sua biblioteca ainda está vazia' : 'Nenhum livro com esses filtros'}</h2>
+        <p>${bibliotecaVazia ? 'Quando você cadastrar o primeiro livro, ele aparece aqui na prateleira.' : 'Tente outra busca ou limpe os filtros para ver a biblioteca inteira.'}</p>
+        ${bibliotecaVazia ? '' : '<button type="button" class="btn btn-primary biblioteca-vazia-limpar"><i class="fas fa-filter-circle-xmark me-1" aria-hidden="true"></i>Limpar filtros</button>'}
+      </div>`;
+      const btn = grid.querySelector('.biblioteca-vazia-limpar');
+      if (btn) btn.addEventListener('click', limparFiltros);
+      return;
+    }
+
+    grid.innerHTML = livrosFiltrados
+      .map(livro => visualizacao === 'lista' ? cardListaHTML(livro) : cardGradeHTML(livro))
+      .join('');
+
+    // Estrelas: avaliar sem abrir o modal.
+    grid.querySelectorAll('.estrela-editavel').forEach(estrela => {
+      estrela.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const livroID = estrela.dataset.livro;
+        const estrelaClicada = parseInt(estrela.dataset.estrela, 10);
+        const livro = livros.find(l => String(l.ID) === String(livroID));
+        const notaAtual = Math.round(Number(livro?.Nota)) || 0;
+        const novaNota = (estrelaClicada === notaAtual) ? 0 : estrelaClicada;
+        await atualizarNota(livroID, novaNota);
+        aplicarFiltros();
+      });
+      estrela.addEventListener('keydown', e => e.stopPropagation());
     });
-  });
-}
+
+    // Card inteiro abre o modal, inclusive pelo teclado.
+    grid.querySelectorAll('.livro-card').forEach(card => {
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('.estrela-editavel')) return;
+        abrirModal(card.dataset.id);
+      });
+      card.addEventListener('keydown', (e) => {
+        if (e.target.closest('.estrela-editavel')) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          abrirModal(card.dataset.id);
+        }
+      });
+    });
+  }
+
   function abrirModal(id) {
     const livro = livros.find(l => l.ID === id);
     if (!livro) return;

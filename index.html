@@ -388,47 +388,58 @@
 
     <!-- ==================== PÁGINA: Biblioteca ==================== -->
     <div id="page-biblioteca" class="page">
-      <div class="container py-4">
-        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
-          <h1 class="mb-0">Minha Biblioteca</h1>
-          <a href="#" class="btn btn-outline-primary nav-link" data-page="auditoria"><i class="fas fa-clipboard-check me-1"></i>Auditoria de catalogação</a>
-        </div>
-
-        <!-- Barra de ferramentas simplificada -->
-        <div class="row g-2 mb-3">
-          <div class="col-md-8 col-lg-6">
-            <div class="input-group">
-              <span class="input-group-text"><i class="fas fa-search"></i></span>
-              <input type="text" id="biblioteca-search" class="form-control" placeholder="Pesquisar por título, autor, coleção ou tags...">
-            </div>
+      <div class="container py-4 biblioteca-container">
+        <div class="biblioteca-cabecalho">
+          <div>
+            <h1 class="mb-1">Minha Biblioteca</h1>
+            <p class="biblioteca-subtitulo">Suas capas, leituras e coleções num só lugar.</p>
           </div>
-          <div class="col-md-4 col-lg-3">
-            <select id="biblioteca-filtro-colecao" class="form-select" aria-label="Filtrar por coleção ou série">
-              <option value="">Todas as coleções/séries</option>
-            </select>
-            <select id="biblioteca-ordem-colecao" class="form-select mt-2 d-none" aria-label="Ordem dentro da coleção">
-              <option value="publicacao">Ordem de publicação</option>
-              <option value="leitura">Ordem de leitura</option>
-            </select>
+          <a href="#" class="btn btn-outline-primary nav-link biblioteca-auditoria" data-page="auditoria"><i class="fas fa-clipboard-check me-1" aria-hidden="true"></i>Auditoria de catalogação</a>
+        </div>
+
+        <!-- Busca, coleção/série e modo de exibição -->
+        <div class="biblioteca-toolbar" aria-label="Ferramentas da biblioteca">
+          <div class="input-group biblioteca-busca">
+            <span class="input-group-text" aria-hidden="true"><i class="fas fa-search"></i></span>
+            <input type="search" id="biblioteca-search" class="form-control" placeholder="Pesquisar título, autor, coleção ou tags…" aria-label="Pesquisar na biblioteca" autocomplete="off">
           </div>
+          <select id="biblioteca-filtro-colecao" class="form-select biblioteca-colecao" aria-label="Filtrar por coleção ou série">
+            <option value="">Todas as coleções/séries</option>
+          </select>
+          <div class="biblioteca-visualizacao" role="group" aria-label="Modo de exibição">
+            <button type="button" id="biblioteca-ver-grade" class="biblioteca-visualizacao-btn active" aria-pressed="true" title="Ver como prateleira">
+              <i class="fas fa-border-all" aria-hidden="true"></i><span>Grade</span>
+            </button>
+            <button type="button" id="biblioteca-ver-lista" class="biblioteca-visualizacao-btn" aria-pressed="false" title="Ver como lista">
+              <i class="fas fa-list" aria-hidden="true"></i><span>Lista</span>
+            </button>
+          </div>
+          <select id="biblioteca-ordem-colecao" class="form-select biblioteca-ordem d-none" aria-label="Ordem dentro da coleção">
+            <option value="publicacao">Ordem de publicação</option>
+            <option value="leitura">Ordem de leitura</option>
+          </select>
         </div>
 
-        <!-- Filtro rápido por status (fica fixo no topo ao rolar) -->
-        <div class="biblioteca-filtros-status mb-3" id="biblioteca-filtros-status">
-          <button type="button" class="chip-filtro active" data-status="">Todos</button>
-          <button type="button" class="chip-filtro" data-status="Lendo">Lendo</button>
-          <button type="button" class="chip-filtro" data-status="Quero ler">Quero ler</button>
-          <button type="button" class="chip-filtro" data-status="Finalizado">Finalizado</button>
-          <button type="button" class="chip-filtro" data-status="Relendo">Relendo</button>
-          <button type="button" class="chip-filtro" data-status="Pausado">Pausado</button>
-          <button type="button" class="chip-filtro" data-status="Abandonado">Abandonado</button>
+        <!-- Filtro rápido por status: fixo ao rolar; contadores acompanham busca/coleção -->
+        <div class="biblioteca-filtros-status" id="biblioteca-filtros-status" role="group" aria-label="Filtrar por status">
+          <button type="button" class="chip-filtro active" data-status="" aria-pressed="true"><span>Todos</span><span class="chip-contador" data-contador-status="">0</span></button>
+          <button type="button" class="chip-filtro" data-status="Lendo" aria-pressed="false"><span>Lendo</span><span class="chip-contador" data-contador-status="Lendo">0</span></button>
+          <button type="button" class="chip-filtro" data-status="Quero ler" aria-pressed="false"><span>Quero ler</span><span class="chip-contador" data-contador-status="Quero ler">0</span></button>
+          <button type="button" class="chip-filtro" data-status="Finalizado" aria-pressed="false"><span>Finalizado</span><span class="chip-contador" data-contador-status="Finalizado">0</span></button>
+          <button type="button" class="chip-filtro" data-status="Relendo" aria-pressed="false"><span>Relendo</span><span class="chip-contador" data-contador-status="Relendo">0</span></button>
+          <button type="button" class="chip-filtro" data-status="Pausado" aria-pressed="false"><span>Pausado</span><span class="chip-contador" data-contador-status="Pausado">0</span></button>
+          <button type="button" class="chip-filtro" data-status="Abandonado" aria-pressed="false"><span>Abandonado</span><span class="chip-contador" data-contador-status="Abandonado">0</span></button>
         </div>
 
-        <!-- Contador -->
-        <p class="text-muted mb-3" id="biblioteca-contador">Carregando...</p>
+        <div class="biblioteca-meta">
+          <p class="biblioteca-contador" id="biblioteca-contador" aria-live="polite">Carregando…</p>
+          <button type="button" id="biblioteca-limpar-filtros" class="biblioteca-limpar d-none">
+            <i class="fas fa-filter-circle-xmark" aria-hidden="true"></i> Limpar filtros
+          </button>
+        </div>
 
-        <!-- Grade de livros -->
-        <div id="biblioteca-grid" class="row g-3">
+        <!-- Prateleira visual / lista de livros -->
+        <div id="biblioteca-grid" class="biblioteca-grid modo-grade">
           <!-- Preenchido dinamicamente -->
         </div>
       </div>
