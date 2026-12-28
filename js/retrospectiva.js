@@ -489,23 +489,75 @@ const Retrospectiva = (() => {
 
 
   // ---------- Locais de leitura (mapa da retrospectiva) ----------
-  // Contorno simplificado e reconhecível do Espírito Santo, desenhado
-  // no próprio canvas/SVG: sem tiles externos, o download nunca falha
-  // nem contamina o canvas. Pontos em [lng, lat]; a projeção é linear
-  // em lat/lng dentro da caixa do estado (suficiente nesta escala).
+  // Contorno do Espírito Santo a partir da malha estadual do IBGE
+  // (qualidade intermediária, coordenadas arredondadas a 3 casas),
+  // desenhado no próprio canvas/SVG: sem tiles externos, o download
+  // nunca falha nem contamina o canvas. Pontos em [lng, lat].
   const CONTORNO_ES = [
-    [-41.02, -17.92], [-40.55, -17.98], [-40.05, -18.02], [-39.72, -18.18],
-    [-39.62, -18.62], [-39.68, -19.05], [-39.82, -19.55], [-40.02, -19.92],
-    [-40.18, -20.18], [-40.28, -20.34], [-40.42, -20.58], [-40.62, -20.86],
-    [-40.88, -21.08], [-41.02, -21.30], [-41.42, -21.22], [-41.78, -21.05],
-    [-41.88, -20.72], [-41.72, -20.38], [-41.58, -20.05], [-41.78, -19.62],
-    [-41.62, -19.18], [-41.42, -18.78], [-41.22, -18.38], [-41.10, -18.08]
+    [-41.271, -19.942], [-41.298, -19.938], [-41.312, -19.972], [-41.309, -20.016],
+    [-41.333, -20.058], [-41.356, -20.139], [-41.382, -20.189], [-41.412, -20.206],
+    [-41.416, -20.207], [-41.666, -20.207], [-41.757, -20.207], [-41.775, -20.260],
+    [-41.782, -20.294], [-41.822, -20.311], [-41.859, -20.373], [-41.837, -20.409],
+    [-41.803, -20.422], [-41.800, -20.477], [-41.825, -20.483], [-41.804, -20.538],
+    [-41.828, -20.557], [-41.841, -20.600], [-41.813, -20.653], [-41.851, -20.691],
+    [-41.875, -20.766], [-41.845, -20.777], [-41.817, -20.801], [-41.775, -20.800],
+    [-41.740, -20.817], [-41.742, -20.873], [-41.722, -20.920], [-41.734, -20.943],
+    [-41.710, -20.991], [-41.716, -21.047], [-41.736, -21.103], [-41.717, -21.105],
+    [-41.645, -21.143], [-41.589, -21.150], [-41.558, -21.173], [-41.520, -21.187],
+    [-41.486, -21.180], [-41.470, -21.203], [-41.435, -21.216], [-41.389, -21.199],
+    [-41.316, -21.213], [-41.276, -21.240], [-41.241, -21.220], [-41.190, -21.249],
+    [-41.137, -21.227], [-41.090, -21.220], [-41.040, -21.255], [-41.005, -21.253],
+    [-40.995, -21.286], [-40.961, -21.301], [-40.962, -21.265], [-40.926, -21.190],
+    [-40.858, -21.128], [-40.832, -21.053], [-40.812, -21.032], [-40.809, -20.996],
+    [-40.795, -20.925], [-40.759, -20.866], [-40.701, -20.835], [-40.653, -20.806],
+    [-40.628, -20.820], [-40.583, -20.801], [-40.571, -20.765], [-40.533, -20.737],
+    [-40.495, -20.662], [-40.464, -20.624], [-40.431, -20.637], [-40.405, -20.599],
+    [-40.377, -20.535], [-40.360, -20.517], [-40.302, -20.371], [-40.274, -20.320],
+    [-40.289, -20.284], [-40.259, -20.266], [-40.234, -20.276], [-40.215, -20.243],
+    [-40.199, -20.216], [-40.172, -20.108], [-40.192, -20.055], [-40.159, -20.036],
+    [-40.154, -20.012], [-40.133, -19.966], [-40.150, -19.946], [-40.102, -19.921],
+    [-40.058, -19.840], [-40.055, -19.815], [-39.968, -19.726], [-39.912, -19.687],
+    [-39.811, -19.650], [-39.730, -19.468], [-39.697, -19.367], [-39.689, -19.305],
+    [-39.719, -19.097], [-39.743, -18.936], [-39.750, -18.838], [-39.746, -18.706],
+    [-39.728, -18.611], [-39.728, -18.518], [-39.715, -18.462], [-39.668, -18.337],
+    [-39.689, -18.321], [-39.912, -18.179], [-40.220, -17.982], [-40.222, -17.980],
+    [-40.255, -17.972], [-40.346, -17.924], [-40.368, -17.923], [-40.463, -17.928],
+    [-40.517, -17.894], [-40.609, -17.938], [-40.626, -17.991], [-40.662, -18.013],
+    [-40.704, -18.024], [-40.726, -18.001], [-40.753, -18.010], [-40.798, -17.957],
+    [-40.831, -17.954], [-40.863, -17.988], [-40.902, -17.986], [-40.773, -18.108],
+    [-40.772, -18.156], [-40.845, -18.150], [-40.879, -18.120], [-40.909, -18.115],
+    [-41.015, -18.158], [-41.052, -18.165], [-41.104, -18.212], [-41.096, -18.256],
+    [-41.159, -18.308], [-41.144, -18.405], [-41.182, -18.440], [-41.023, -18.457],
+    [-41.026, -18.528], [-41.051, -18.634], [-41.005, -18.667], [-40.941, -18.691],
+    [-40.940, -18.770], [-40.917, -18.816], [-40.964, -18.841], [-41.025, -18.837],
+    [-41.111, -18.839], [-41.147, -18.798], [-41.232, -18.797], [-41.243, -18.854],
+    [-41.215, -18.878], [-41.166, -18.858], [-41.137, -18.891], [-41.104, -18.934],
+    [-41.065, -18.945], [-41.032, -18.991], [-41.072, -19.026], [-41.061, -19.056],
+    [-41.013, -19.076], [-41.007, -19.101], [-40.964, -19.122], [-40.941, -19.181],
+    [-40.935, -19.223], [-40.932, -19.251], [-40.944, -19.279], [-40.925, -19.302],
+    [-40.938, -19.346], [-40.930, -19.384], [-40.966, -19.424], [-40.945, -19.461],
+    [-40.988, -19.508], [-41.041, -19.516], [-41.037, -19.570], [-41.099, -19.604],
+    [-41.109, -19.640], [-41.169, -19.672], [-41.174, -19.716], [-41.191, -19.746],
+    [-41.175, -19.767], [-41.164, -19.806], [-41.184, -19.849], [-41.187, -19.892],
+    [-41.230, -19.907], [-41.245, -19.937]
   ];
-  const CAIXA_ES = { lngMin: -41.98, lngMax: -39.48, latMin: -21.42, latMax: -17.80 };
+  const CAIXA_ES = { lngMin: -41.95, lngMax: -39.59, latMin: -21.38, latMax: -17.82 };
   function projetarES(lng, lat, caixa) {
-    const x = caixa.x + ((lng - CAIXA_ES.lngMin) / (CAIXA_ES.lngMax - CAIXA_ES.lngMin)) * caixa.largura;
-    const y = caixa.y + ((CAIXA_ES.latMax - lat) / (CAIXA_ES.latMax - CAIXA_ES.latMin)) * caixa.altura;
-    return { x, y };
+    // Projeção equirretangular com correção do cosseno da latitude
+    // média e ajuste "contain": o estado nunca estica nem achata,
+    // qualquer que seja a caixa (cena do vídeo ou mini mapa do cartaz).
+    const cosLat = Math.cos((-19.6 * Math.PI) / 180);
+    const larguraGeo = (CAIXA_ES.lngMax - CAIXA_ES.lngMin) * cosLat;
+    const alturaGeo = CAIXA_ES.latMax - CAIXA_ES.latMin;
+    const escala = Math.min(caixa.largura / larguraGeo, caixa.altura / alturaGeo);
+    const larguraMapa = larguraGeo * escala;
+    const alturaMapa = alturaGeo * escala;
+    const origemX = caixa.x + (caixa.largura - larguraMapa) / 2;
+    const origemY = caixa.y + (caixa.altura - alturaMapa) / 2;
+    return {
+      x: origemX + (lng - CAIXA_ES.lngMin) * cosLat * escala,
+      y: origemY + (CAIXA_ES.latMax - lat) * escala
+    };
   }
   function dadosLocais(resumo) {
     const bruto = (resumo && resumo.locaisLeitura) || {};
@@ -545,34 +597,48 @@ const Retrospectiva = (() => {
   // Posições dos pinos no mapa estadual, com afastamento determinístico
   // só de exibição quando pontos vizinhos (Grande Vitória, Afonso
   // Cláudio) cairiam um sobre o outro. Nada sai da caixa do mapa.
+  function dentroDoES(x, y, caixa) {
+    let dentro = false;
+    for (let i = 0, j = CONTORNO_ES.length - 1; i < CONTORNO_ES.length; j = i++) {
+      const a = projetarES(CONTORNO_ES[i][0], CONTORNO_ES[i][1], caixa);
+      const b = projetarES(CONTORNO_ES[j][0], CONTORNO_ES[j][1], caixa);
+      if (((a.y > y) !== (b.y > y)) &&
+          x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) dentro = !dentro;
+    }
+    return dentro;
+  }
   function posicoesPinosMapa(locais, caixa) {
     const maxMinutos = Math.max(1, ...locais.map((l) => l.minutos));
     const pontos = locais.map((local) => {
       const p = projetarES(local.lng, local.lat, caixa);
       return {
         local,
+        origemX: p.x, origemY: p.y,
         x: Math.max(caixa.x + 24, Math.min(caixa.x + caixa.largura - 24, p.x)),
         y: Math.max(caixa.y + 24, Math.min(caixa.y + caixa.altura - 24, p.y)),
-        raio: 13 + Math.sqrt(local.minutos / maxMinutos) * 25
+        raio: 16 + Math.sqrt(local.minutos / maxMinutos) * 20
       };
     });
-    for (let rodada = 0; rodada < 80; rodada++) {
+    for (let rodada = 0; rodada < 220; rodada++) {
       let mexeu = false;
       for (let i = 0; i < pontos.length; i++) {
         for (let j = i + 1; j < pontos.length; j++) {
           const a = pontos[i], b = pontos[j];
           let dx = b.x - a.x, dy = b.y - a.y;
           let dist = Math.hypot(dx, dy);
-          const minimo = Math.min(58, a.raio + b.raio + 8);
+          const minimo = a.raio + b.raio + 10;
           if (dist >= minimo) continue;
           if (dist < 0.01) { dx = (j - i) * 7; dy = ((j % 3) - 1) * 9; dist = Math.hypot(dx, dy) || 1; }
           const empurrao = (minimo - dist) / 2;
           const ux = dx / dist, uy = dy / dist;
+          const antes = [{ x: a.x, y: a.y }, { x: b.x, y: b.y }];
           a.x -= ux * empurrao; a.y -= uy * empurrao;
           b.x += ux * empurrao; b.y += uy * empurrao;
-          [a, b].forEach((p) => {
-            p.x = Math.max(caixa.x + 24, Math.min(caixa.x + caixa.largura - 24, p.x));
-            p.y = Math.max(caixa.y + 24, Math.min(caixa.y + caixa.altura - 24, p.y));
+          [a, b].forEach((p, k) => {
+            p.x = Math.max(caixa.x + p.raio + 4, Math.min(caixa.x + caixa.largura - p.raio - 4, p.x));
+            p.y = Math.max(caixa.y + p.raio + 4, Math.min(caixa.y + caixa.altura - p.raio - 4, p.y));
+            // Afastamento é só de leitura: nenhum pino sai do estado.
+            if (!dentroDoES(p.x, p.y, caixa)) { p.x = antes[k].x; p.y = antes[k].y; }
           });
           mexeu = true;
         }
@@ -584,7 +650,7 @@ const Retrospectiva = (() => {
   function locaisHtml(resumo) {
     const dados = dadosLocais(resumo);
     if (!dados.locais.length) return '';
-    const caixa = { x: 4, y: 4, largura: 92, altura: 132 };
+    const caixa = { x: 3, y: 3, largura: 94, altura: 144 };
     const contorno = CONTORNO_ES.map(([lng, lat]) => {
       const p = projetarES(lng, lat, caixa);
       return p.x.toFixed(1) + ',' + p.y.toFixed(1);
@@ -606,7 +672,7 @@ const Retrospectiva = (() => {
       (dados.totalLocais === 1 ? ' lugar' : ' lugares') + '</h4>' +
       '<div class="retro-locais-corpo">' +
       (dados.comPino.length
-        ? '<svg class="retro-locais-mapa" viewBox="0 0 100 140" role="img" aria-label="Mapa do Espírito Santo com os lugares de leitura">' +
+        ? '<svg class="retro-locais-mapa" viewBox="0 0 100 150" role="img" aria-label="Mapa do Espírito Santo com os lugares de leitura">' +
           '<polygon points="' + contorno + '" class="retro-locais-contorno"></polygon>' + pinos + '</svg>'
         : '') +
       '<ol class="retro-locais-lista">' + topo +
@@ -1038,7 +1104,8 @@ const Retrospectiva = (() => {
       // a fonte diminui em vez de cortar o texto com reticências.
       linhas = quebrarTexto(ctx, texto, maxLargura, op.exigirLinhas ? 0 : maxLinhas);
       const cabeLargura = linhas.every((l) => ctx.measureText(l).width <= maxLargura);
-      const cabeLinhas = !op.exigirLinhas || linhas.length <= maxLinhas;
+      const cabeLinhas = (!op.exigirLinhas || linhas.length <= maxLinhas) &&
+        (!op.preferirUmaLinha || linhas.length <= 1);
       if ((cabeLargura && cabeLinhas) || tamanho <= minimo) break;
       tamanho -= 4;
     }
@@ -1498,32 +1565,76 @@ const Retrospectiva = (() => {
     const atrasoPino = (item) => dados.comPino.length <= 1 ? 0.35
       : 0.35 + (ordemAparicao[item.posicao] / (dados.comPino.length - 1)) * 1.9;
 
+    // Chip numerado + nome inteiro (quebra em até 2 linhas, fonte
+    // adaptativa, nunca reticências) + detalhe. Usado no ranking e
+    // na legenda da ampliação.
+    function itemLocal(item, x, y, larguraTexto, alpha, tamanhoNome, detalheCurto) {
+      ctx.save();
+      ctx.globalAlpha *= alpha;
+      ctx.beginPath();
+      ctx.arc(x + 18, y + 18, 18, 0, Math.PI * 2);
+      ctx.fillStyle = item.temPino ? (item.aproximado ? '#E3B341' : '#F6F3EC') : 'rgba(246,243,236,0.28)';
+      ctx.fill();
+      ctx.fillStyle = '#2B2721';
+      ctx.font = fonteVideo(23, 800);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(item.posicao), x + 18, y + 19);
+      ctx.restore();
+      const fimNome = desenharTexto(ctx, item.nomeExibicao, x + 48, y, {
+        tamanho: tamanhoNome || 27, minimo: 20, peso: 650,
+        alinhamento: 'left', maxLargura: larguraTexto, maxLinhas: 2,
+        exigirLinhas: true, preferirUmaLinha: true, alpha
+      });
+      const detalhe = detalheCurto
+        ? fmt(item.sessoes) + (item.sessoes === 1 ? ' sessão' : ' sessões') + ' · ' +
+          (item.minutos >= 60 ? fmt1(item.horas) + 'h' : fmt(item.minutos) + ' min')
+        : detalheLocal(item) + (item.temPino ? '' : ' · sem pino');
+      desenharTexto(ctx, detalhe, x + 48,
+        Math.max(y + 34, fimNome + 1), {
+          tamanho: 22, minimo: 18, cor: CORES_VIDEO.textoFraco,
+          alinhamento: 'left', maxLargura: larguraTexto, maxLinhas: 1, alpha
+        });
+    }
+
     if (!dados.comPino.length) {
       // Sem coordenada nenhuma: ranking textual elegante, sem mapa fingido.
-      const linhas = dados.locais.slice(0, 10);
-      cartaoVideo(ctx, 90, 470, 900, 1080, entrada(local, 0.2, 0.6));
+      const linhas = dados.locais.slice(0, 12);
+      cartaoVideo(ctx, 90, 450, 900, 1120, entrada(local, 0.2, 0.6));
       linhas.forEach((item, i) => {
-        const y = 540 + i * 96;
-        const p = entrada(local, 0.3 + i * 0.12, 0.55);
-        desenharTexto(ctx, item.posicao + '. ' + item.nomeExibicao, 150, y, {
-          tamanho: 44, minimo: 30, peso: 650, alinhamento: 'left',
-          maxLargura: 560, maxLinhas: 1, alpha: p
-        });
-        desenharTexto(ctx, detalheLocal(item), 930, y + 4, {
-          tamanho: 34, minimo: 26, cor: CORES_VIDEO.textoFraco, alinhamento: 'right',
-          maxLargura: 300, maxLinhas: 1, alpha: p
-        });
+        itemLocal(item, 140, 510 + i * 88, 700,
+          entrada(local, 0.3 + i * 0.1, 0.55), 34);
       });
-      desenharTexto(ctx, 'Estes lugares ainda não têm posição no mapa.', 540, 1610, {
+      if (dados.locais.length > linhas.length) {
+        desenharTexto(ctx, '+ ' + fmt(dados.locais.length - linhas.length) + ' outros lugares',
+          540, 510 + linhas.length * 88, {
+            tamanho: 30, minimo: 24, cor: CORES_VIDEO.textoFraco,
+            maxLargura: 820, maxLinhas: 1, alpha: entrada(local, 1.4, 0.6)
+          });
+      }
+      desenharTexto(ctx, 'Estes lugares ainda não têm posição no mapa.', 540, 1620, {
         tamanho: 38, minimo: 30, cor: CORES_VIDEO.textoFraco,
         maxLargura: 900, maxLinhas: 2, alpha: entrada(local, 1.4, 0.6)
       });
       return;
     }
 
-    const caixaMapa = { x: 86, y: 452, largura: 548, altura: 930 };
+    // Ampliação de Afonso Cláudio (Casa/Trabalho aproximados por
+    // bairro e vizinhos): painel próprio à direita do mapa, com
+    // esquema de posições e legenda numerada de nomes inteiros —
+    // nenhum rótulo disputa espaço com pino nem sai da caixa.
+    const clusterAC = dados.comPino.filter((item) =>
+      item.lng >= -41.30 && item.lng <= -40.95 && item.lat >= -20.30 && item.lat <= -19.90);
+    const temInset = clusterAC.length >= 2;
     const pMapa = entrada(local, 0.2, 0.7);
-    cartaoVideo(ctx, 56, 422, 608, 990, pMapa);
+    cartaoVideo(ctx, 56, 412, 968, 716, pMapa);
+    desenharTexto(ctx, 'ESPÍRITO SANTO', 92, 438, {
+      tamanho: 30, minimo: 24, peso: 800, cor: CORES_VIDEO.dourado,
+      alinhamento: 'left', maxLargura: 420, maxLinhas: 1, alpha: pMapa
+    });
+    const caixaMapa = temInset
+      ? { x: 72, y: 486, largura: 576, altura: 616 }
+      : { x: 252, y: 486, largura: 576, altura: 616 };
     ctx.save();
     ctx.globalAlpha *= pMapa;
     ctx.beginPath();
@@ -1534,156 +1645,134 @@ const Retrospectiva = (() => {
     ctx.closePath();
     ctx.fillStyle = 'rgba(246,243,236,0.92)';
     ctx.fill();
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = 'rgba(227,179,65,0.85)';
+    ctx.lineWidth = 3.5;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(227,179,65,0.9)';
     ctx.stroke();
     ctx.restore();
-    desenharTexto(ctx, 'ESPÍRITO SANTO', 360, 1328, {
-      tamanho: 30, minimo: 24, peso: 800, cor: CORES_VIDEO.textoFraco,
-      maxLargura: 520, maxLinhas: 1, alpha: pMapa
-    });
     const pontos = posicoesPinosMapa(dados.comPino, caixaMapa);
+    // Linha-guia do ponto real ao pino afastado só para leitura
+    // (agrupamentos da Grande Vitória e de Afonso Cláudio).
+    pontos.forEach((ponto) => {
+      const desloc = Math.hypot(ponto.x - ponto.origemX, ponto.y - ponto.origemY);
+      if (desloc < 10) return;
+      const p = entrada(local, atrasoPino(ponto.local), 0.45);
+      ctx.save();
+      ctx.globalAlpha *= p * 0.55;
+      ctx.beginPath();
+      ctx.moveTo(ponto.origemX, ponto.origemY);
+      ctx.lineTo(ponto.x, ponto.y);
+      ctx.strokeStyle = '#46543F';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(ponto.origemX, ponto.origemY, 4, 0, Math.PI * 2);
+      ctx.fillStyle = '#46543F';
+      ctx.fill();
+      ctx.restore();
+    });
     // Pinos menores por cima dos maiores, para nenhum número sumir.
     pontos.slice().sort((a, b) => b.raio - a.raio).forEach((ponto) => {
       const p = entrada(local, atrasoPino(ponto.local), 0.45);
       desenharPinoMapa(ctx, ponto, p, 0.55 + 0.45 * p);
     });
 
-    // Ranking numerado: o número liga o nome ao pino, sem rótulo
-    // disputando espaço no mapa.
-    const visiveis = dados.locais.slice(0, 15);
-    const restantes = dados.locais.length - visiveis.length;
-    cartaoVideo(ctx, 692, 422, 332, 990, entrada(local, 0.25, 0.6));
-    desenharTexto(ctx, 'LUGARES', 858, 452, {
-      tamanho: 30, minimo: 24, peso: 800, cor: CORES_VIDEO.textoFraco,
-      maxLargura: 292, maxLinhas: 1, alpha: entrada(local, 0.25, 0.5)
-    });
-    const alturaLinha = visiveis.length > 10 ? 57 : 76;
-    visiveis.forEach((item, i) => {
-      const y = 504 + i * alturaLinha;
-      const p = entrada(local, 0.35 + i * 0.07, 0.5);
-      ctx.save();
-      ctx.globalAlpha *= p;
-      ctx.beginPath();
-      ctx.arc(730, y + 17, 17, 0, Math.PI * 2);
-      ctx.fillStyle = item.temPino ? (item.aproximado ? '#E3B341' : '#F6F3EC') : 'rgba(246,243,236,0.28)';
-      ctx.fill();
-      ctx.fillStyle = '#2B2721';
-      ctx.font = fonteVideo(22, 800);
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(String(item.posicao), 730, y + 18);
-      ctx.restore();
-      desenharTexto(ctx, item.nomeExibicao, 758, y, {
-        tamanho: visiveis.length > 10 ? 25 : 32, minimo: 19, peso: 650,
-        alinhamento: 'left', maxLargura: 248, maxLinhas: 1, alpha: p
+    if (temInset) {
+      const pInset = entrada(local, 1.0, 0.65);
+      cartaoVideo(ctx, 676, 442, 320, 656, pInset);
+      desenharTexto(ctx, 'AFONSO CLÁUDIO', 836, 462, {
+        tamanho: 29, minimo: 23, peso: 800, cor: CORES_VIDEO.textoFraco,
+        maxLargura: 288, maxLinhas: 1, alpha: pInset
       });
-      desenharTexto(ctx, detalheLocal(item) + (item.temPino ? '' : ' · sem pino'), 758, y + 31, {
-        tamanho: 22, minimo: 18, cor: CORES_VIDEO.textoFraco,
-        alinhamento: 'left', maxLargura: 248, maxLinhas: 1, alpha: p
+      desenharTexto(ctx, 'ampliação', 836, 498, {
+        tamanho: 24, minimo: 20, cor: CORES_VIDEO.textoFraco,
+        maxLargura: 288, maxLinhas: 1, alpha: pInset
       });
-    });
-    if (restantes > 0) {
-      desenharTexto(ctx, '+ ' + fmt(restantes) + ' outros lugares', 858, 504 + visiveis.length * alturaLinha, {
-        tamanho: 26, minimo: 21, cor: CORES_VIDEO.textoFraco,
-        maxLargura: 292, maxLinhas: 1, alpha: entrada(local, 1.5, 0.5)
-      });
-    }
-
-    // Inset de Afonso Cláudio: Casa/Trabalho e vizinhos ficam colados
-    // na escala estadual. Posições aproximadas por bairro, sem ruas.
-    const clusterAC = dados.comPino.filter((item) =>
-      item.lng >= -41.30 && item.lng <= -40.95 && item.lat >= -20.30 && item.lat <= -19.90);
-    const pInset = entrada(local, 1.15, 0.65);
-    if (clusterAC.length >= 2) {
-      cartaoVideo(ctx, 56, 1442, 608, 300, pInset);
-      desenharTexto(ctx, 'AFONSO CLÁUDIO · AMPLIAÇÃO', 360, 1464, {
-        tamanho: 28, minimo: 22, peso: 800, cor: CORES_VIDEO.textoFraco,
-        maxLargura: 560, maxLinhas: 1, alpha: pInset
-      });
-      const caixaInset = { x: 96, y: 1512, largura: 528, altura: 178 };
-      const projetarInset = (item) => ({
-        x: caixaInset.x + ((item.lng - (-41.20)) / ((-41.02) - (-41.20))) * caixaInset.largura,
-        y: caixaInset.y + (((-20.015) - item.lat) / ((-20.015) - (-20.145))) * caixaInset.altura
-      });
-      const pontosInset = clusterAC.map((item) => {
-        const p = projetarInset(item);
-        return {
-          local: item,
-          x: Math.max(caixaInset.x + 34, Math.min(caixaInset.x + caixaInset.largura - 34, p.x)),
-          y: Math.max(caixaInset.y + 30, Math.min(caixaInset.y + caixaInset.altura - 30, p.y)),
-          raio: 16 + Math.sqrt(item.minutos / Math.max(1, ...clusterAC.map((l) => l.minutos))) * 12
-        };
-      });
-      // Afastamento só de exibição: na ampliação os pontos de Afonso
-      // Cláudio nascem quase no mesmo lugar; sem isso os rótulos se
-      // atropelam. Casa/Trabalho seguem aproximados por bairro.
-      for (let rodada = 0; rodada < 90; rodada++) {
+      // Esquema das posições relativas, com afastamento de exibição.
+      const caixaInset = { x: 706, y: 544, largura: 260, altura: 168 };
+      const lngs = clusterAC.map((i) => i.lng), lats = clusterAC.map((i) => i.lat);
+      const lngMin = Math.min(...lngs), lngMax = Math.max(...lngs);
+      const latMin = Math.min(...lats), latMax = Math.max(...lats);
+      const pontosInset = clusterAC.map((item) => ({
+        local: item,
+        x: caixaInset.x + 34 + ((item.lng - lngMin) / Math.max(0.02, lngMax - lngMin)) * (caixaInset.largura - 68),
+        y: caixaInset.y + 34 + ((latMax - item.lat) / Math.max(0.02, latMax - latMin)) * (caixaInset.altura - 68),
+        raio: 17 + Math.sqrt(item.minutos / Math.max(1, ...clusterAC.map((l) => l.minutos))) * 9
+      }));
+      for (let rodada = 0; rodada < 160; rodada++) {
         let mexeu = false;
         for (let i = 0; i < pontosInset.length; i++) {
           for (let j = i + 1; j < pontosInset.length; j++) {
             const a = pontosInset[i], b = pontosInset[j];
             let dx = b.x - a.x, dy = b.y - a.y;
             let dist = Math.hypot(dx, dy);
-            if (dist >= 108) continue;
-            if (dist < 0.01) { dx = 46; dy = (j - i) * 28; dist = Math.hypot(dx, dy); }
-            const empurrao = (108 - dist) / 2;
+            const minimo = a.raio + b.raio + 16;
+            if (dist >= minimo) continue;
+            if (dist < 0.01) { dx = (j - i) * 18; dy = ((j % 3) - 1) * 22; dist = Math.hypot(dx, dy) || 1; }
+            const empurrao = (minimo - dist) / 2;
             a.x -= (dx / dist) * empurrao; a.y -= (dy / dist) * empurrao;
             b.x += (dx / dist) * empurrao; b.y += (dy / dist) * empurrao;
             [a, b].forEach((ponto) => {
-              ponto.x = Math.max(caixaInset.x + 34, Math.min(caixaInset.x + caixaInset.largura - 34, ponto.x));
-              ponto.y = Math.max(caixaInset.y + 30, Math.min(caixaInset.y + caixaInset.altura - 30, ponto.y));
+              ponto.x = Math.max(caixaInset.x + ponto.raio + 3,
+                Math.min(caixaInset.x + caixaInset.largura - ponto.raio - 3, ponto.x));
+              ponto.y = Math.max(caixaInset.y + ponto.raio + 3,
+                Math.min(caixaInset.y + caixaInset.altura - ponto.raio - 3, ponto.y));
             });
             mexeu = true;
           }
         }
         if (!mexeu) break;
       }
-      // Rótulos em fileiras próprias, com linha-guia até o pino.
-      const rotulosInset = pontosInset.slice().sort((a, b) => a.y - b.y);
-      let ultimoRotuloY = caixaInset.y - 40;
-      rotulosInset.forEach((ponto) => {
-        ponto.rotuloY = Math.max(ponto.y - 16, ultimoRotuloY + 40);
-        ultimoRotuloY = ponto.rotuloY;
-      });
-      const excesso = ultimoRotuloY - (caixaInset.y + caixaInset.altura - 34);
-      if (excesso > 0) rotulosInset.forEach((ponto) => { ponto.rotuloY -= excesso; });
       pontosInset.forEach((ponto) => {
-        const p = entrada(local, Math.max(1.25, atrasoPino(ponto.local)), 0.45);
-        const aDireita = ponto.x < 390;
-        const rotuloX = ponto.x + (aDireita ? ponto.raio + 12 : -ponto.raio - 12);
-        ctx.save();
-        ctx.globalAlpha *= p * pInset * 0.65;
-        ctx.beginPath();
-        ctx.moveTo(ponto.x, ponto.y);
-        ctx.lineTo(rotuloX, ponto.rotuloY + 16);
-        ctx.strokeStyle = CORES_VIDEO.textoFraco;
-        ctx.lineWidth = 2;
-        ctx.stroke();
-        ctx.restore();
+        const p = entrada(local, Math.max(1.15, atrasoPino(ponto.local)), 0.45);
         desenharPinoMapa(ctx, ponto, p * pInset, 0.6 + 0.4 * p);
-        desenharTexto(ctx, ponto.local.nomeExibicao, rotuloX, ponto.rotuloY, {
-          tamanho: 26, minimo: 19, peso: 700,
-          alinhamento: aDireita ? 'left' : 'right',
-          maxLargura: aDireita ? 640 - rotuloX : rotuloX - 76,
-          maxLinhas: 1, alpha: p * pInset
-        });
       });
-    } else {
-      cartaoVideo(ctx, 56, 1442, 608, 300, pInset);
-      desenharTexto(ctx, 'Cada número do mapa é o mesmo número da lista.', 360, 1548, {
-        tamanho: 36, minimo: 28, cor: CORES_VIDEO.textoSuave,
-        maxLargura: 540, maxLinhas: 3, alpha: pInset
+      // Legenda numerada: nomes inteiros, dentro do painel.
+      const legenda = clusterAC.slice(0, 4);
+      legenda.forEach((item, i) => {
+        itemLocal(item, 700, 732 + i * 88, 232,
+          entrada(local, 1.2 + i * 0.12, 0.5) * pInset, 25, true);
+      });
+      if (clusterAC.length > legenda.length) {
+        desenharTexto(ctx, '+ ' + fmt(clusterAC.length - legenda.length) + ' na lista abaixo',
+          836, 732 + legenda.length * 88, {
+            tamanho: 23, minimo: 19, cor: CORES_VIDEO.textoFraco,
+            maxLargura: 288, maxLinhas: 1, alpha: pInset
+          });
+      }
+    }
+
+    // Ranking completo em duas colunas: os 15 nomes cabem inteiros.
+    const visiveis = dados.locais.slice(0, 16);
+    const restantes = dados.locais.length - visiveis.length;
+    const pRanking = entrada(local, 0.3, 0.6);
+    const porColuna = Math.ceil(visiveis.length / 2);
+    const alturaLinha = porColuna <= 4 ? 92 : porColuna <= 6 ? 72 : 58;
+    const alturaRanking = 92 + porColuna * alturaLinha + (restantes > 0 ? 44 : 16);
+    cartaoVideo(ctx, 56, 1152, 968, alturaRanking, pRanking);
+    desenharTexto(ctx, 'LUGARES', 92, 1174, {
+      tamanho: 29, minimo: 23, peso: 800, cor: CORES_VIDEO.textoFraco,
+      alinhamento: 'left', maxLargura: 300, maxLinhas: 1, alpha: pRanking
+    });
+    visiveis.forEach((item, i) => {
+      const coluna = Math.floor(i / porColuna);
+      const linha = i % porColuna;
+      itemLocal(item, 92 + coluna * 484, 1224 + linha * alturaLinha, 384,
+        entrada(local, 0.4 + i * 0.06, 0.5), porColuna <= 4 ? 32 : 27);
+    });
+    if (restantes > 0) {
+      desenharTexto(ctx, '+ ' + fmt(restantes) + ' outros lugares', 540, 1224 + porColuna * alturaLinha, {
+        tamanho: 26, minimo: 21, cor: CORES_VIDEO.textoFraco,
+        maxLargura: 880, maxLinhas: 1, alpha: entrada(local, 1.5, 0.5)
       });
     }
     const notas = [];
     if (dados.locais.some((l) => l.aproximado)) notas.push('Casa e Trabalho: posição aproximada por bairro.');
     if (dados.semPino.length) notas.push(fmt(dados.semPino.length) + (dados.semPino.length === 1 ? ' lugar sem pino.' : ' lugares sem pino.'));
     if (dados.sessoesSemLocal) notas.push(fmt(dados.sessoesSemLocal) + (dados.sessoesSemLocal === 1 ? ' sessão sem local.' : ' sessões sem local.'));
-    cartaoVideo(ctx, 692, 1442, 332, 300, pInset);
-    desenharTexto(ctx, notas.join(' ') || 'Cada número do mapa é o mesmo número da lista.', 858, 1492, {
+    desenharTexto(ctx, notas.join(' ') || 'Cada número do mapa é o mesmo número da lista.', 540, 1152 + alturaRanking + 34, {
       tamanho: 31, minimo: 24, cor: CORES_VIDEO.textoSuave,
-      maxLargura: 282, maxLinhas: 6, alpha: pInset
+      maxLargura: 920, maxLinhas: 2, alpha: entrada(local, 1.3, 0.6)
     });
   }
 
