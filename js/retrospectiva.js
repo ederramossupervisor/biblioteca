@@ -2268,9 +2268,20 @@ const Retrospectiva = (() => {
       ctx.fillText(fmt(cluster.total), q.x, q.y + 1);
       ctx.restore();
     }
+    // Linha do destaque por cima dos pinos, para o ES/Brasil não
+    // sumir atrás do aglomerado — mas ANTES dos rótulos, para o
+    // contorno nunca cobrir o começo de uma pílula.
+    if (classificacao.extensao === 'brasil') {
+      desenharContornos([CONTORNO_ES], caixaMapa, mapa, null, 'rgba(146,108,18,0.95)', 4);
+    } else if (classificacao.extensao !== 'es') {
+      desenharContornos(CONTORNO_BRASIL, caixaMapa, mapa, null, 'rgba(146,108,18,0.9)', 3.5);
+    }
     // Rótulos dos lugares de fora (e do cluster) em pílulas, para a
     // geografia ler de imediato: Rio, São Paulo, Belo Horizonte,
-    // Lisboa sobre Portugal. Posição escolhida sem cobrir pinos.
+    // Lisboa sobre Portugal. Posição escolhida sem cobrir pinos,
+    // sem ficar mais perto de outro pino do que do próprio (para
+    // Rio e São Paulo não se confundirem) e desenhada por último,
+    // por cima de contornos e linhas-guia.
     if (classificacao.extensao !== 'es') {
       const obstaculos = pontos.map((ponto) => ({ x: ponto.x, y: ponto.y, raio: ponto.raio + 4 }));
       if (pontoCluster) obstaculos.push({ x: pontoCluster.x, y: pontoCluster.y, raio: pontoCluster.raio + 4 });
@@ -2285,6 +2296,16 @@ const Retrospectiva = (() => {
         // própria âncora não conta como obstáculo).
         const outros = obstaculos.filter((o) =>
           Math.hypot(o.x - ancoraX, o.y - ancoraY) > 1);
+        // Direção "para fora" do aglomerado de pinos vizinhos: o
+        // rótulo prefere esse lado, longe dos outros pinos.
+        let foraX = 0, foraY = 0;
+        if (outros.length) {
+          const cxO = outros.reduce((s, o) => s + o.x, 0) / outros.length;
+          const cyO = outros.reduce((s, o) => s + o.y, 0) / outros.length;
+          const norma = Math.hypot(ancoraX - cxO, ancoraY - cyO) || 1;
+          foraX = (ancoraX - cxO) / norma;
+          foraY = (ancoraY - cyO) / norma;
+        }
         let melhor = null;
         [raioAncora + 34, raioAncora + 74, raioAncora + 118, raioAncora + 166].forEach((dist) => {
           for (let grau = 0; grau < 360; grau += 15) {
@@ -2294,17 +2315,35 @@ const Retrospectiva = (() => {
             if (x < caixaMapa.x + 2 || y < caixaMapa.y + 2 ||
                 x + largura > caixaMapa.x + caixaMapa.largura - 2 ||
                 y + altura > caixaMapa.y + caixaMapa.altura - 2) continue;
-            let penalidade = dist;
+            // Perto da âncora e para fora do aglomerado vizinho.
+            let penalidade = dist -
+              (Math.cos(rad) * foraX + Math.sin(rad) * foraY) * 30;
             // O rótulo não pode cobrir o número do próprio pino.
             const cxA = Math.max(x, Math.min(ancoraX, x + largura));
             const cyA = Math.max(y, Math.min(ancoraY, y + altura));
             if (Math.hypot(ancoraX - cxA, ancoraY - cyA) < raioAncora + 3) {
               penalidade += 3000;
             }
+            const centroX = x + largura / 2, centroY = y + altura / 2;
+            const distPropria = Math.hypot(centroX - ancoraX, centroY - ancoraY);
             outros.forEach((o) => {
               const cx = Math.max(x, Math.min(o.x, x + largura));
               const cy = Math.max(y, Math.min(o.y, y + altura));
               if (Math.hypot(o.x - cx, o.y - cy) < o.raio + 2) penalidade += 4000;
+              // Ambiguidade: centro do rótulo mais perto de outro
+              // pino do que do próprio confunde qual é qual.
+              const distOutro = Math.hypot(centroX - o.x, centroY - o.y);
+              if (distOutro < distPropria + 24) {
+                penalidade += 2600 + (distPropria + 24 - distOutro) * 12;
+              }
+              // Linha-guia não pode passar por cima de outro pino.
+              const vx = cxA - ancoraX, vy = cyA - ancoraY;
+              const comp2 = vx * vx + vy * vy;
+              const t = comp2 ? Math.max(0, Math.min(1,
+                ((o.x - ancoraX) * vx + (o.y - ancoraY) * vy) / comp2)) : 0;
+              if (Math.hypot(o.x - (ancoraX + vx * t), o.y - (ancoraY + vy * t)) < o.raio + 5) {
+                penalidade += 3000;
+              }
             });
             rotulosPostos.forEach((r) => {
               const sobreX = Math.min(x + largura, r.x + r.largura) - Math.max(x, r.x);
@@ -2355,14 +2394,6 @@ const Retrospectiva = (() => {
         });
       }
     }
-    // Linha do destaque por cima, para o ES/Brasil não sumir atrás
-    // do aglomerado de pinos.
-    if (classificacao.extensao === 'brasil') {
-      desenharContornos([CONTORNO_ES], caixaMapa, mapa, null, 'rgba(146,108,18,0.95)', 4);
-    } else if (classificacao.extensao !== 'es') {
-      desenharContornos(CONTORNO_BRASIL, caixaMapa, mapa, null, 'rgba(146,108,18,0.9)', 3.5);
-    }
-
     if (temInset && classificacao.extensao !== 'es') {
       // Ampliação do Espírito Santo dentro do mapa maior.
       const pInset = entrada(local, 1.0, 0.65);
