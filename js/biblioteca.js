@@ -488,6 +488,7 @@ const Biblioteca = (() => {
 
     document.getElementById('modal-titulo').textContent = livro.Título || 'Detalhes';
     const progresso = livro.NúmeroPáginas > 0 ? Math.round(((livro.PáginasLidas || 0) / livro.NúmeroPáginas) * 100) : 0;
+    const colecoesLivro = colecoesDoLivro(livro);
 
     document.getElementById('modal-conteudo').innerHTML = `
       <div class="row">
@@ -505,7 +506,7 @@ const Biblioteca = (() => {
             <tr><td><strong>Páginas</strong></td><td>${livro.NúmeroPáginas || '-'}</td></tr>
             <tr><td><strong>Páginas lidas</strong></td><td>${livro.PáginasLidas || 0} (${progresso}%)</td></tr>
             ${livro.Obra && livro.VolumeTotal > 1 ? `<tr><td><strong>Obra</strong></td><td>${Util.escapeHTML(livro.Obra)} — volume ${livro.VolumeNumero || '?'} de ${livro.VolumeTotal}<br><small class="text-muted">${progressoObraTexto(livro)}. Conta como 1 livro lido só com todos os volumes finalizados.</small></td></tr>` : ''}
-            ${colecoesDoLivro(livro).length ? `<tr><td><strong>Coleções/séries</strong></td><td>${colecoesDoLivro(livro).map(c => `${Util.escapeHTML(c.nome)}${c.numero ? ' nº ' + c.numero : ''}${c.total ? ' de ' + c.total : ''}${c.primaria ? ' <span class="badge bg-info text-dark">primária</span>' : ''}`).join('<br>')}</td></tr>` : ''}
+            ${colecoesLivro.length ? `<tr><td><strong>Coleções/séries</strong></td><td>${colecoesLivro.map(c => `${Util.escapeHTML(c.nome)}${c.numero ? ' nº ' + c.numero : ''}${c.total ? ' de ' + c.total : ''}${colecoesLivro.length > 1 && c.primaria ? ' <span class="badge bg-info text-dark">primária</span>' : ''}`).join('<br>')}</td></tr>` : ''}
             <tr><td><strong>Formato</strong></td><td>${Util.escapeHTML(livro.Formato) || '-'}</td></tr>
             <tr><td><strong>Início</strong></td><td>${formatarData(livro.DataInício)}</td></tr>
             <tr><td><strong>Término</strong></td><td>${formatarData(livro.DataTérmino)}</td></tr>
@@ -802,7 +803,7 @@ const Biblioteca = (() => {
         ${colecoes.map(c => `
           <div class="border rounded p-2 mb-2 mc-colecao-livro" data-colecao-id="${escCat(c.id || '')}">
             <div><strong>${escCat(c.nome)}</strong>
-              ${c.primaria ? '<span class="badge bg-info text-dark ms-1">primária</span>' : ''}</div>
+              ${colecoes.length > 1 && c.primaria ? '<span class="badge bg-info text-dark ms-1">primária</span>' : ''}</div>
             ${detalheColecao(c) ? `<div class="text-muted">${escCat(detalheColecao(c))}</div>` : ''}
             ${c.id ? `<details class="mt-1"><summary class="text-primary" style="cursor:pointer">Editar vínculo</summary>
               <div class="mt-2">${camposColecaoLivro(c, sugeridas)}</div>
