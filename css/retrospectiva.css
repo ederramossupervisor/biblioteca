@@ -315,12 +315,13 @@
 #modal-retrospectiva .modal-header { flex-wrap: wrap; gap: 0.5rem; }
 .retro-mes-input { max-width: 175px; width: auto; }
 
-/* Onde você leu: mini mapa do ES + ranking curto no cartaz */
+/* Onde você leu: mini mapa (ES, Brasil, América do Sul ou mundo) + ranking curto no cartaz */
 .retro-locais-corpo { display: flex; gap: 14px; align-items: center; justify-content: center; }
-.retro-locais-mapa { width: 62px; height: 94px; flex: 0 0 62px; }
-.retro-formato-stories .retro-locais-mapa { width: 74px; height: 112px; flex-basis: 74px; }
-.retro-densidade-muito-compacta .retro-locais-mapa { width: 58px; height: 88px; flex-basis: 58px; }
+.retro-locais-mapa { width: 62px; height: auto; max-height: 112px; flex: 0 0 62px; }
+.retro-formato-stories .retro-locais-mapa { width: 74px; max-height: 124px; flex-basis: 74px; }
+.retro-densidade-muito-compacta .retro-locais-mapa { width: 58px; max-height: 104px; flex-basis: 58px; }
 .retro-locais-contorno { fill: rgba(246, 243, 236, 0.92); stroke: rgba(227, 179, 65, 0.9); stroke-width: 1.6; }
+.retro-locais-destaque { fill: rgba(227, 179, 65, 0.55); stroke: rgba(227, 179, 65, 0.95); stroke-width: 1.2; }
 .retro-local-pino { fill: #E3B341; stroke: #46543F; stroke-width: 1; }
 .retro-locais-lista {
   list-style: none; margin: 0; padding: 0; min-width: 0; flex: 1;
