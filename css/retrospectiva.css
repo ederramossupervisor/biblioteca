@@ -314,3 +314,29 @@
 /* Retrospectiva do mês: seletor de mês no cabeçalho do modal. */
 #modal-retrospectiva .modal-header { flex-wrap: wrap; gap: 0.5rem; }
 .retro-mes-input { max-width: 175px; width: auto; }
+
+/* Onde você leu: mini mapa do ES + ranking curto no cartaz */
+.retro-locais-corpo { display: flex; gap: 14px; align-items: center; justify-content: center; }
+.retro-locais-mapa { width: 62px; height: 88px; flex: 0 0 62px; }
+.retro-formato-stories .retro-locais-mapa { width: 74px; height: 104px; flex-basis: 74px; }
+.retro-densidade-muito-compacta .retro-locais-mapa { width: 58px; height: 82px; flex-basis: 58px; }
+.retro-locais-contorno { fill: rgba(246, 243, 236, 0.92); stroke: rgba(227, 179, 65, 0.9); stroke-width: 1.6; }
+.retro-local-pino { fill: #E3B341; stroke: #46543F; stroke-width: 1; }
+.retro-locais-lista {
+  list-style: none; margin: 0; padding: 0; min-width: 0; flex: 1;
+  display: flex; flex-direction: column; gap: 5px;
+}
+.retro-locais-lista li { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.retro-local-pos {
+  flex: 0 0 20px; width: 20px; height: 20px; border-radius: 50%;
+  background: #F6F3EC; color: #2B2721; font-size: 11px; font-weight: 800;
+  display: inline-flex; align-items: center; justify-content: center; align-self: center;
+}
+.retro-local-nome {
+  font-size: 13.5px; font-weight: 700; color: #FFFEFB; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; min-width: 0;
+}
+.retro-local-detalhe { font-size: 11.5px; color: #C9D2C2; white-space: nowrap; }
+.retro-local-resto { font-size: 12px; color: #C9D2C2; padding-left: 27px; }
+.retro-locais-nota { margin: 6px 0 0; text-align: center; font-size: 11px; color: #C9D2C2; }
+.retro-cartao.retro-ajuste-2 .retro-locais { display: none; }

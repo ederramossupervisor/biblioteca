@@ -1904,13 +1904,103 @@ const API = (() => {
     };
   }
 
+
+  // Locais de leitura para a retrospectiva exportável. Casa e Trabalho
+  // nunca saem daqui com a coordenada exata salva: quando o ponto salvo
+  // está na região de Afonso Cláudio, a exibição usa apenas uma posição
+  // aproximada de bairro (Casa · Grama / Trabalho · Centro, como Eder
+  // indicou). Fora dessa região, Casa/Trabalho ficam sem pino em vez de
+  // revelar o ponto exato. O Mapa de Locais interno não é alterado.
+  const _LOCAIS_APROXIMADOS = {
+    casa: { nomeExibicao: 'Casa · Grama', lat: -20.088, lng: -41.138 },
+    trabalho: { nomeExibicao: 'Trabalho · Centro', lat: -20.075, lng: -41.125 }
+  };
+  function _chaveLocal(valor) {
+    return (valor || '').toString().trim().replace(/\s+/g, ' ')
+      .toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
+  function _locaisRetrospectiva(sessoesPeriodo, configs) {
+    const coordsPorNome = {};
+    Object.entries(configs || {}).forEach(([chave, valor]) => {
+      if (!chave.startsWith('local_coord_')) return;
+      const nome = chave.slice('local_coord_'.length).replace(/_/g, ' ');
+      const partes = String(valor || '').split(',').map(Number);
+      if (partes.length >= 2 && isFinite(partes[0]) && isFinite(partes[1]) &&
+          Math.abs(partes[0]) <= 90 && Math.abs(partes[1]) <= 180) {
+        coordsPorNome[_chaveLocal(nome)] = { lat: partes[0], lng: partes[1] };
+      }
+    });
+    const porLocal = {};
+    let sessoesComLocal = 0, sessoesSemLocal = 0;
+    (sessoesPeriodo || []).forEach((r) => {
+      const nome = (r.local || '').toString().trim().replace(/\s+/g, ' ');
+      if (!nome) { sessoesSemLocal++; return; }
+      sessoesComLocal++;
+      const chave = _chaveLocal(nome);
+      if (!porLocal[chave]) {
+        porLocal[chave] = {
+          nome, sessoes: 0, paginas: 0, minutos: 0,
+          primeiraData: r.data || '', ultimaData: r.data || ''
+        };
+      }
+      const item = porLocal[chave];
+      item.sessoes++;
+      item.paginas += Number(r.paginas_lidas) || 0;
+      item.minutos += Number(r.tempo) || 0;
+      if (r.data && (!item.primeiraData || String(r.data) < item.primeiraData)) item.primeiraData = r.data;
+      if (r.data && (!item.ultimaData || String(r.data) > item.ultimaData)) item.ultimaData = r.data;
+    });
+    const locais = Object.values(porLocal).map((item) => {
+      const chave = _chaveLocal(item.nome);
+      const salva = coordsPorNome[chave] || null;
+      const sensivel = _LOCAIS_APROXIMADOS[chave] || null;
+      let lat = null, lng = null, aproximado = false;
+      let nomeExibicao = item.nome;
+      if (sensivel) {
+        nomeExibicao = sensivel.nomeExibicao;
+        const pertoDeAfonsoClaudio = salva &&
+          salva.lat >= -20.30 && salva.lat <= -19.85 &&
+          salva.lng >= -41.40 && salva.lng <= -40.90;
+        if (pertoDeAfonsoClaudio) {
+          lat = sensivel.lat; lng = sensivel.lng; aproximado = true;
+        }
+      } else if (salva) {
+        lat = salva.lat; lng = salva.lng;
+      }
+      return {
+        ...item, nomeExibicao,
+        horas: Math.round((item.minutos / 60) * 10) / 10,
+        lat, lng, temPino: lat !== null && lng !== null, aproximado
+      };
+    }).sort((a, b) => (b.minutos - a.minutos) || (b.paginas - a.paginas) ||
+      (b.sessoes - a.sessoes) || a.nomeExibicao.localeCompare(b.nomeExibicao, 'pt-BR'));
+    return {
+      locais,
+      totalLocais: locais.length,
+      totalComPino: locais.filter((l) => l.temPino).length,
+      sessoesComLocal, sessoesSemLocal
+    };
+  }
+  async function _configsParaLocais() {
+    try {
+      const linhas = await todos('configuracoes', 'chave,valor');
+      const configs = {};
+      (linhas || []).forEach((c) => { configs[c.chave] = c.valor; });
+      return configs;
+    } catch (e) {
+      console.warn('Coordenadas dos locais da retrospectiva não carregadas:', e);
+      return {};
+    }
+  }
+
   // Retrospectiva do ano (cartão para postar): além dos totais, devolve as
   // capas dos finalizados (contagem colapsada: obra em volumes entra 1 vez,
   // mas cada volume mostra sua capa), destaques, ritmo mês a mês e
   // conquistas do ano. Item sem dado suficiente vem null e não aparece.
   async function obterResumoAno(ano) {
     ano = Number(ano) || new Date().getFullYear();
-    const sessRaw = await todos('sessoes', 'data,tempo,paginas_lidas,livro_id');
+    const sessRaw = await todos('sessoes', 'data,tempo,paginas_lidas,livro_id,local');
+    const sessoesAnoLocais = [];
     let minutosAno = 0, paginasViaSessoes = 0;
     const diasUnicos = new Set();
     const paginasPorMes = new Array(12).fill(0);
@@ -1920,6 +2010,7 @@ const API = (() => {
       const d = r.data ? parseDataLocal(r.data) : null;
       if (!(d && !isNaN(d.getTime()) && d.getFullYear() === ano)) return;
       const tempo = Number(r.tempo) || 0, paginas = Number(r.paginas_lidas) || 0;
+      sessoesAnoLocais.push(r);
       minutosAno += tempo; paginasViaSessoes += paginas;
       const chaveDia = formatDataLocal(d);
       diasUnicos.add(chaveDia);
@@ -2206,6 +2297,7 @@ const API = (() => {
       if (data && data.nome_app) marca = String(data.nome_app).trim();
     } catch (e) { /* marca cai para o título da página no front */ }
 
+    const locaisLeitura = _locaisRetrospectiva(sessoesAnoLocais, await _configsParaLocais());
     const paginasLidas = await _paginasLidasNoAno(ano);
     return {
       periodo: 'ano', ano, nomeLeitor, marca,
@@ -2222,6 +2314,7 @@ const API = (() => {
       leituraMaisRapida,
       livroMaisTempo,
       diaRecorde,
+      locaisLeitura,
       ritmo: { paginasPorMes, melhorMes, maiorSequencia },
       conquistas
     };
@@ -2249,7 +2342,8 @@ const API = (() => {
     const noMes = (d, a, m) => d && d.getFullYear() === a && d.getMonth() === m - 1;
 
     const sessRaw = await todos('sessoes',
-      'data,tempo,paginas_lidas,livro_id,pagina_inicial,pagina_final,hora_inicio');
+      'data,tempo,paginas_lidas,livro_id,pagina_inicial,pagina_final,hora_inicio,local');
+    const sessoesMesLocais = [];
     let minutosMes = 0, paginasViaSessoes = 0;
     let minutosAnterior = 0, paginasAnteriorSessoes = 0;
     const diasUnicos = new Set();
@@ -2281,6 +2375,7 @@ const API = (() => {
         paginasAnteriorSessoes += paginas;
       }
       if (!noMes(d, ano, mes)) return;
+      sessoesMesLocais.push(r);
       minutosMes += tempo;
       paginasViaSessoes += paginas;
       const chaveDia = formatDataLocal(d);
@@ -2628,6 +2723,7 @@ const API = (() => {
       if (data && data.nome_app) marca = String(data.nome_app).trim();
     } catch (e) { /* marca cai para o título da página no front */ }
 
+    const locaisLeitura = _locaisRetrospectiva(sessoesMesLocais, await _configsParaLocais());
     return {
       periodo: 'mes', ano, mes, nomeMes: nomesMeses[mes - 1],
       rotuloPeriodo: nomesMeses[mes - 1] + ' de ' + ano,
@@ -2642,7 +2738,7 @@ const API = (() => {
         ? l.capas.map((c) => ({ titulo: c.titulo || l.titulo, autor: l.autor || '', capa: c.capa || '' }))
         : [{ titulo: l.titulo, autor: l.autor || '', capa: l.capa || '' }]),
       livroDoMes: resumoLivro(livroDoMes),
-      livroMaisTempo, diaRecorde, livrosAtuais,
+      livroMaisTempo, diaRecorde, livrosAtuais, locaisLeitura,
       ritmo: { paginasPorSemana, maiorSequencia },
       comparacao: {
         nomeMesAnterior: nomesMeses[anterior.mes - 1],
@@ -4193,5 +4289,5 @@ const API = (() => {
     }
   }
 
-  return { enviar, testarConexao };
+  return { enviar, testarConexao, _locaisRetrospectiva };
 })();

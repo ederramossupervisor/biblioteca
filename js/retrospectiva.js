@@ -285,19 +285,19 @@ const Retrospectiva = (() => {
   const ALTURAS = {
     // alturas estimadas (px, margens incluídas) por formato e densidade
     stories: {
-      normal:        { pad: 64, cabecalho: 146, numeros: 80, comparacao: 47, capasExtra: 43, livro: 122, destaques: 80, ritmo: 122, ritmoNotas: 30, conquistas: 66, rodape: 44 },
-      compacta:      { pad: 50, cabecalho: 135, numeros: 74, comparacao: 42, capasExtra: 36, livro: 105, destaques: 70, ritmo: 92,  ritmoNotas: 28, conquistas: 54, rodape: 38 },
-      'muito-compacta': { pad: 44, cabecalho: 130, numeros: 72, comparacao: 40, capasExtra: 32, livro: 98,  destaques: 64, ritmo: 86,  ritmoNotas: 26, conquistas: 50, rodape: 34 }
+      normal:        { pad: 64, cabecalho: 146, numeros: 80, comparacao: 47, capasExtra: 43, livro: 122, destaques: 80, ritmo: 122, ritmoNotas: 30, locais: 168, conquistas: 66, rodape: 44 },
+      compacta:      { pad: 50, cabecalho: 135, numeros: 74, comparacao: 42, capasExtra: 36, livro: 105, destaques: 70, ritmo: 92,  ritmoNotas: 28, locais: 160, conquistas: 54, rodape: 38 },
+      'muito-compacta': { pad: 44, cabecalho: 130, numeros: 72, comparacao: 40, capasExtra: 32, livro: 98,  destaques: 64, ritmo: 86,  ritmoNotas: 26, locais: 150, conquistas: 50, rodape: 34 }
     },
     cartaz: {
-      normal:        { pad: 34, cabecalho: 117, numeros: 70, comparacao: 47, capasExtra: 36, meio: 120, livro: 97, ritmoNotas: 28, conquistas: 60, rodape: 38 },
-      compacta:      { pad: 34, cabecalho: 117, numeros: 70, comparacao: 42, capasExtra: 36, meio: 120, livro: 97, ritmoNotas: 28, conquistas: 54, rodape: 38 },
-      'muito-compacta': { pad: 30, cabecalho: 112, numeros: 68, comparacao: 40, capasExtra: 32, meio: 112, livro: 88, ritmoNotas: 26, conquistas: 50, rodape: 34 }
+      normal:        { pad: 34, cabecalho: 117, numeros: 70, comparacao: 47, capasExtra: 36, meio: 120, livro: 97, ritmoNotas: 28, locais: 136, conquistas: 60, rodape: 38 },
+      compacta:      { pad: 34, cabecalho: 117, numeros: 70, comparacao: 42, capasExtra: 36, meio: 120, livro: 97, ritmoNotas: 28, locais: 132, conquistas: 54, rodape: 38 },
+      'muito-compacta': { pad: 30, cabecalho: 112, numeros: 68, comparacao: 40, capasExtra: 32, meio: 112, livro: 88, ritmoNotas: 26, locais: 126, conquistas: 50, rodape: 34 }
     },
     feed: {
-      normal:        { pad: 26, cabecalho: 106, numeros: 68, comparacao: 42, capasExtra: 36, meio: 112, livro: 89, ritmoNotas: 28, conquistas: 54, rodape: 38 },
-      compacta:      { pad: 26, cabecalho: 106, numeros: 68, comparacao: 42, capasExtra: 36, meio: 112, livro: 89, ritmoNotas: 28, conquistas: 54, rodape: 38 },
-      'muito-compacta': { pad: 24, cabecalho: 98, numeros: 66, comparacao: 40, capasExtra: 32, meio: 104, livro: 80, ritmoNotas: 26, conquistas: 50, rodape: 34 }
+      normal:        { pad: 26, cabecalho: 106, numeros: 68, comparacao: 42, capasExtra: 36, meio: 112, livro: 89, ritmoNotas: 28, locais: 132, conquistas: 54, rodape: 38 },
+      compacta:      { pad: 26, cabecalho: 106, numeros: 68, comparacao: 42, capasExtra: 36, meio: 112, livro: 89, ritmoNotas: 28, locais: 128, conquistas: 54, rodape: 38 },
+      'muito-compacta': { pad: 24, cabecalho: 98, numeros: 66, comparacao: 40, capasExtra: 32, meio: 104, livro: 80, ritmoNotas: 26, locais: 124, conquistas: 50, rodape: 34 }
     }
   };
   const LARGURA_CONTEUDO = { stories: 468, cartaz: 476, feed: 484 };
@@ -321,6 +321,7 @@ const Retrospectiva = (() => {
       if (tem.livro) secoes.add('livro');
       if (tem.destaques) secoes.add('destaques');
       if (tem.ritmo) secoes.add('ritmo');
+      if (tem.locais) secoes.add('locais');
       if (tem.conquistas) secoes.add('conquistas');
     } else {
       if (tem.livro || tem.destaques) secoes.add('meio'); // lado a lado
@@ -329,7 +330,7 @@ const Retrospectiva = (() => {
     // Ordem de sacrifício se nem com o mosaico mais denso couber:
     // nunca meio cartão cortado — seção inteira sai, ou fica inteira.
     const sacrificaveis = formatoChave === 'stories'
-      ? ['comparacao', 'ritmo', 'conquistas', 'destaques']
+      ? ['comparacao', 'ritmo', 'conquistas', 'locais', 'destaques']
       : ['ritmoNotas', 'meio'];
 
     function alturaMosaico(colunas) {
@@ -355,9 +356,10 @@ const Retrospectiva = (() => {
       secoes.delete(secao);
       if (secao === 'ritmo' && tem.ritmo) secoes.add('ritmoNotas');
     }
-    // Sobrou espaço no cartaz? Comparações e conquistas entram inteiras.
-    if (formatoChave === 'cartaz') {
-      ['comparacao', 'conquistas'].forEach((secao) => {
+    // Sobrou espaço no cartaz/feed? Locais, comparações e conquistas
+    // entram inteiros, nessa ordem; o que não couber fica de fora.
+    if (formatoChave !== 'stories') {
+      ['locais', 'comparacao', 'conquistas'].forEach((secao) => {
         if (tem[secao] && estimar(colunas) + alt[secao] <= limite) secoes.add(secao);
       });
     }
@@ -485,6 +487,138 @@ const Retrospectiva = (() => {
       '<span class="retro-destaque-detalhe">' + esc(item.detalhe) + '</span></div>').join('') + '</div>';
   }
 
+
+  // ---------- Locais de leitura (mapa da retrospectiva) ----------
+  // Contorno simplificado e reconhecível do Espírito Santo, desenhado
+  // no próprio canvas/SVG: sem tiles externos, o download nunca falha
+  // nem contamina o canvas. Pontos em [lng, lat]; a projeção é linear
+  // em lat/lng dentro da caixa do estado (suficiente nesta escala).
+  const CONTORNO_ES = [
+    [-41.02, -17.92], [-40.55, -17.98], [-40.05, -18.02], [-39.72, -18.18],
+    [-39.62, -18.62], [-39.68, -19.05], [-39.82, -19.55], [-40.02, -19.92],
+    [-40.18, -20.18], [-40.28, -20.34], [-40.42, -20.58], [-40.62, -20.86],
+    [-40.88, -21.08], [-41.02, -21.30], [-41.42, -21.22], [-41.78, -21.05],
+    [-41.88, -20.72], [-41.72, -20.38], [-41.58, -20.05], [-41.78, -19.62],
+    [-41.62, -19.18], [-41.42, -18.78], [-41.22, -18.38], [-41.10, -18.08]
+  ];
+  const CAIXA_ES = { lngMin: -41.98, lngMax: -39.48, latMin: -21.42, latMax: -17.80 };
+  function projetarES(lng, lat, caixa) {
+    const x = caixa.x + ((lng - CAIXA_ES.lngMin) / (CAIXA_ES.lngMax - CAIXA_ES.lngMin)) * caixa.largura;
+    const y = caixa.y + ((CAIXA_ES.latMax - lat) / (CAIXA_ES.latMax - CAIXA_ES.latMin)) * caixa.altura;
+    return { x, y };
+  }
+  function dadosLocais(resumo) {
+    const bruto = (resumo && resumo.locaisLeitura) || {};
+    const locais = (Array.isArray(bruto.locais) ? bruto.locais : [])
+      .filter((l) => l && limpo(l.nomeExibicao || l.nome))
+      .map((l, i) => ({
+        nome: limpo(l.nome), nomeExibicao: limpo(l.nomeExibicao || l.nome),
+        sessoes: Number(l.sessoes) || 0, paginas: Number(l.paginas) || 0,
+        minutos: Number(l.minutos) || 0,
+        horas: Number(l.horas) || Math.round(((Number(l.minutos) || 0) / 60) * 10) / 10,
+        primeiraData: l.primeiraData || '', ultimaData: l.ultimaData || '',
+        lat: isFinite(Number(l.lat)) && l.lat !== null ? Number(l.lat) : null,
+        lng: isFinite(Number(l.lng)) && l.lng !== null ? Number(l.lng) : null,
+        temPino: !!l.temPino && l.lat !== null && l.lng !== null,
+        aproximado: !!l.aproximado, posicao: i + 1
+      }));
+    return {
+      locais,
+      comPino: locais.filter((l) => l.temPino),
+      semPino: locais.filter((l) => !l.temPino),
+      totalLocais: Number(bruto.totalLocais) || locais.length,
+      sessoesComLocal: Number(bruto.sessoesComLocal) || 0,
+      sessoesSemLocal: Number(bruto.sessoesSemLocal) || 0
+    };
+  }
+  function temLocais(resumo) {
+    return dadosLocais(resumo).locais.length > 0;
+  }
+  function detalheLocal(local) {
+    const partes = [];
+    if (local.sessoes) partes.push(fmt(local.sessoes) + (local.sessoes === 1 ? ' sessão' : ' sessões'));
+    if (local.minutos >= 60) partes.push(fmt1(local.horas) + 'h');
+    else if (local.minutos > 0) partes.push(fmt(local.minutos) + ' min');
+    if (local.paginas) partes.push(fmt(local.paginas) + ' pág.');
+    return partes.join(' · ');
+  }
+  // Posições dos pinos no mapa estadual, com afastamento determinístico
+  // só de exibição quando pontos vizinhos (Grande Vitória, Afonso
+  // Cláudio) cairiam um sobre o outro. Nada sai da caixa do mapa.
+  function posicoesPinosMapa(locais, caixa) {
+    const maxMinutos = Math.max(1, ...locais.map((l) => l.minutos));
+    const pontos = locais.map((local) => {
+      const p = projetarES(local.lng, local.lat, caixa);
+      return {
+        local,
+        x: Math.max(caixa.x + 24, Math.min(caixa.x + caixa.largura - 24, p.x)),
+        y: Math.max(caixa.y + 24, Math.min(caixa.y + caixa.altura - 24, p.y)),
+        raio: 13 + Math.sqrt(local.minutos / maxMinutos) * 25
+      };
+    });
+    for (let rodada = 0; rodada < 80; rodada++) {
+      let mexeu = false;
+      for (let i = 0; i < pontos.length; i++) {
+        for (let j = i + 1; j < pontos.length; j++) {
+          const a = pontos[i], b = pontos[j];
+          let dx = b.x - a.x, dy = b.y - a.y;
+          let dist = Math.hypot(dx, dy);
+          const minimo = Math.min(58, a.raio + b.raio + 8);
+          if (dist >= minimo) continue;
+          if (dist < 0.01) { dx = (j - i) * 7; dy = ((j % 3) - 1) * 9; dist = Math.hypot(dx, dy) || 1; }
+          const empurrao = (minimo - dist) / 2;
+          const ux = dx / dist, uy = dy / dist;
+          a.x -= ux * empurrao; a.y -= uy * empurrao;
+          b.x += ux * empurrao; b.y += uy * empurrao;
+          [a, b].forEach((p) => {
+            p.x = Math.max(caixa.x + 24, Math.min(caixa.x + caixa.largura - 24, p.x));
+            p.y = Math.max(caixa.y + 24, Math.min(caixa.y + caixa.altura - 24, p.y));
+          });
+          mexeu = true;
+        }
+      }
+      if (!mexeu) break;
+    }
+    return pontos;
+  }
+  function locaisHtml(resumo) {
+    const dados = dadosLocais(resumo);
+    if (!dados.locais.length) return '';
+    const caixa = { x: 4, y: 4, largura: 92, altura: 132 };
+    const contorno = CONTORNO_ES.map(([lng, lat]) => {
+      const p = projetarES(lng, lat, caixa);
+      return p.x.toFixed(1) + ',' + p.y.toFixed(1);
+    }).join(' ');
+    const maxMinutos = Math.max(1, ...dados.comPino.map((l) => l.minutos));
+    const pinos = dados.comPino.map((local) => {
+      const p = projetarES(local.lng, local.lat, caixa);
+      const r = 2.6 + Math.sqrt(local.minutos / maxMinutos) * 4.6;
+      return '<circle cx="' + p.x.toFixed(1) + '" cy="' + p.y.toFixed(1) + '" r="' + r.toFixed(1) +
+        '" class="retro-local-pino"><title>' + esc(local.nomeExibicao) + '</title></circle>';
+    }).join('');
+    const topo = dados.locais.slice(0, 4).map((local) =>
+      '<li><span class="retro-local-pos">' + local.posicao + '</span>' +
+      '<span class="retro-local-nome">' + esc(local.nomeExibicao) + '</span>' +
+      '<span class="retro-local-detalhe">' + esc(detalheLocal(local)) + '</span></li>').join('');
+    const restantes = dados.locais.length - Math.min(4, dados.locais.length);
+    return '<section class="retro-secao retro-locais">' +
+      '<h4 class="retro-secao-titulo">Onde você leu · ' + fmt(dados.totalLocais) +
+      (dados.totalLocais === 1 ? ' lugar' : ' lugares') + '</h4>' +
+      '<div class="retro-locais-corpo">' +
+      (dados.comPino.length
+        ? '<svg class="retro-locais-mapa" viewBox="0 0 100 140" role="img" aria-label="Mapa do Espírito Santo com os lugares de leitura">' +
+          '<polygon points="' + contorno + '" class="retro-locais-contorno"></polygon>' + pinos + '</svg>'
+        : '') +
+      '<ol class="retro-locais-lista">' + topo +
+      (restantes > 0 ? '<li class="retro-local-resto">+ ' + fmt(restantes) +
+        (restantes === 1 ? ' outro lugar' : ' outros lugares') + '</li>' : '') +
+      '</ol></div>' +
+      '<p class="retro-locais-nota">Pino maior = mais tempo de leitura' +
+      (dados.locais.some((l) => l.aproximado) ? ' · Casa e Trabalho aproximados por bairro' : '') +
+      (dados.semPino.length ? ' · ' + fmt(dados.semPino.length) + ' sem pino' : '') + '</p>' +
+      '</section>';
+  }
+
   function conquistasHtml(resumo) {
     const c = resumo.conquistas;
     if (!c || !c.noAno) return '';
@@ -520,7 +654,7 @@ const Retrospectiva = (() => {
     const temRitmo = !!((ritmo.paginasPorMes || []).some((n) => n > 0) || ritmo.maiorSequencia > 1 || resumo.velocidadeMedia > 0);
     const plano = planejarLayout(formatoAtual, capas.length, {
       comparacao: !!comparacao, livro: !!resumo.livroDoAno,
-      destaques: !!destaques, ritmo: temRitmo, conquistas: !!conquistas
+      destaques: !!destaques, ritmo: temRitmo, locais: temLocais(resumo), conquistas: !!conquistas
     });
     const tem = (secao) => plano.secoes.includes(secao);
     const livro = livroDoAnoHtml(resumo);
@@ -554,6 +688,7 @@ const Retrospectiva = (() => {
       meio +
       (tem('ritmo') ? ritmoHtml(resumo, 'grafico') : '') +
       (tem('ritmoNotas') ? ritmoHtml(resumo, 'notas') : '') +
+      (tem('locais') ? locaisHtml(resumo) : '') +
       (tem('conquistas') ? conquistas : '') +
       '<footer class="retro-rodape"><img src="' + esc(logo) + '" alt="">' + esc(marca) + ' · retrospectiva ' + esc(resumo.ano) + '</footer>' +
       '</article>';
@@ -790,6 +925,7 @@ const Retrospectiva = (() => {
     if (resumo.livroMaisTempo) cenas.push({ id: 'livroMaisTempo', titulo: 'O livro que mais ocupou seu ano', duracao: 3.5 });
     if (resumo.diaRecorde) cenas.push({ id: 'diaRecorde', titulo: 'Seu dia recorde', duracao: 3.5 });
     if (temRitmo) cenas.push({ id: 'ritmo', titulo: 'Seu ritmo', duracao: 4 });
+    if (temLocais(resumo)) cenas.push({ id: 'locais', titulo: 'Onde você leu', duracao: 4 });
     if (resumo.autorTop || resumo.generoTop) cenas.push({ id: 'autorGenero', titulo: 'Autor e gênero do ano', duracao: 3 });
     if (resumo.conquistas && resumo.conquistas.noAno) cenas.push({ id: 'conquistas', titulo: 'Conquistas', duracao: 3.5 });
     if (citacao && limpo(citacao.trecho)) {
@@ -1321,6 +1457,236 @@ const Retrospectiva = (() => {
     });
   }
 
+
+  function desenharPinoMapa(ctx, ponto, alpha, escala) {
+    const raio = ponto.raio * (escala || 1);
+    if (!(raio > 2) || alpha <= 0) return;
+    ctx.save();
+    ctx.globalAlpha *= alpha;
+    ctx.beginPath();
+    ctx.arc(ponto.x, ponto.y, raio + 5, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(227,179,65,0.20)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(ponto.x, ponto.y, raio, 0, Math.PI * 2);
+    ctx.fillStyle = ponto.local.aproximado ? '#E3B341' : '#F6F3EC';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#46543F';
+    ctx.stroke();
+    ctx.fillStyle = '#2B2721';
+    ctx.font = fonteVideo(Math.max(20, Math.min(34, raio * 0.92)), 800);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(ponto.local.posicao), ponto.x, ponto.y + 1);
+    ctx.restore();
+  }
+
+  function cenaLocais(ctx, resumo, local) {
+    const dados = dadosLocais(resumo);
+    tituloCena(ctx, 'Retrospectiva · ' + rotuloPeriodo(resumo), 'Onde você leu', local);
+    const subtitulo = fmt(dados.totalLocais) + (dados.totalLocais === 1 ? ' lugar' : ' lugares') +
+      ' · pino maior = mais tempo de leitura';
+    desenharTexto(ctx, subtitulo, 540, 356, {
+      tamanho: 38, minimo: 30, cor: CORES_VIDEO.textoFraco,
+      maxLargura: 940, maxLinhas: 1, alpha: entrada(local, 0.15, 0.6)
+    });
+    const ordemCronologica = dados.comPino.slice().sort((a, b) =>
+      String(a.primeiraData).localeCompare(String(b.primeiraData)) || a.posicao - b.posicao);
+    const ordemAparicao = {};
+    ordemCronologica.forEach((item, i) => { ordemAparicao[item.posicao] = i; });
+    const atrasoPino = (item) => dados.comPino.length <= 1 ? 0.35
+      : 0.35 + (ordemAparicao[item.posicao] / (dados.comPino.length - 1)) * 1.9;
+
+    if (!dados.comPino.length) {
+      // Sem coordenada nenhuma: ranking textual elegante, sem mapa fingido.
+      const linhas = dados.locais.slice(0, 10);
+      cartaoVideo(ctx, 90, 470, 900, 1080, entrada(local, 0.2, 0.6));
+      linhas.forEach((item, i) => {
+        const y = 540 + i * 96;
+        const p = entrada(local, 0.3 + i * 0.12, 0.55);
+        desenharTexto(ctx, item.posicao + '. ' + item.nomeExibicao, 150, y, {
+          tamanho: 44, minimo: 30, peso: 650, alinhamento: 'left',
+          maxLargura: 560, maxLinhas: 1, alpha: p
+        });
+        desenharTexto(ctx, detalheLocal(item), 930, y + 4, {
+          tamanho: 34, minimo: 26, cor: CORES_VIDEO.textoFraco, alinhamento: 'right',
+          maxLargura: 300, maxLinhas: 1, alpha: p
+        });
+      });
+      desenharTexto(ctx, 'Estes lugares ainda não têm posição no mapa.', 540, 1610, {
+        tamanho: 38, minimo: 30, cor: CORES_VIDEO.textoFraco,
+        maxLargura: 900, maxLinhas: 2, alpha: entrada(local, 1.4, 0.6)
+      });
+      return;
+    }
+
+    const caixaMapa = { x: 86, y: 452, largura: 548, altura: 930 };
+    const pMapa = entrada(local, 0.2, 0.7);
+    cartaoVideo(ctx, 56, 422, 608, 990, pMapa);
+    ctx.save();
+    ctx.globalAlpha *= pMapa;
+    ctx.beginPath();
+    CONTORNO_ES.forEach(([lng, lat], i) => {
+      const p = projetarES(lng, lat, caixaMapa);
+      if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+    });
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(246,243,236,0.92)';
+    ctx.fill();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(227,179,65,0.85)';
+    ctx.stroke();
+    ctx.restore();
+    desenharTexto(ctx, 'ESPÍRITO SANTO', 360, 1328, {
+      tamanho: 30, minimo: 24, peso: 800, cor: CORES_VIDEO.textoFraco,
+      maxLargura: 520, maxLinhas: 1, alpha: pMapa
+    });
+    const pontos = posicoesPinosMapa(dados.comPino, caixaMapa);
+    // Pinos menores por cima dos maiores, para nenhum número sumir.
+    pontos.slice().sort((a, b) => b.raio - a.raio).forEach((ponto) => {
+      const p = entrada(local, atrasoPino(ponto.local), 0.45);
+      desenharPinoMapa(ctx, ponto, p, 0.55 + 0.45 * p);
+    });
+
+    // Ranking numerado: o número liga o nome ao pino, sem rótulo
+    // disputando espaço no mapa.
+    const visiveis = dados.locais.slice(0, 15);
+    const restantes = dados.locais.length - visiveis.length;
+    cartaoVideo(ctx, 692, 422, 332, 990, entrada(local, 0.25, 0.6));
+    desenharTexto(ctx, 'LUGARES', 858, 452, {
+      tamanho: 30, minimo: 24, peso: 800, cor: CORES_VIDEO.textoFraco,
+      maxLargura: 292, maxLinhas: 1, alpha: entrada(local, 0.25, 0.5)
+    });
+    const alturaLinha = visiveis.length > 10 ? 57 : 76;
+    visiveis.forEach((item, i) => {
+      const y = 504 + i * alturaLinha;
+      const p = entrada(local, 0.35 + i * 0.07, 0.5);
+      ctx.save();
+      ctx.globalAlpha *= p;
+      ctx.beginPath();
+      ctx.arc(730, y + 17, 17, 0, Math.PI * 2);
+      ctx.fillStyle = item.temPino ? (item.aproximado ? '#E3B341' : '#F6F3EC') : 'rgba(246,243,236,0.28)';
+      ctx.fill();
+      ctx.fillStyle = '#2B2721';
+      ctx.font = fonteVideo(22, 800);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(item.posicao), 730, y + 18);
+      ctx.restore();
+      desenharTexto(ctx, item.nomeExibicao, 758, y, {
+        tamanho: visiveis.length > 10 ? 25 : 32, minimo: 19, peso: 650,
+        alinhamento: 'left', maxLargura: 248, maxLinhas: 1, alpha: p
+      });
+      desenharTexto(ctx, detalheLocal(item) + (item.temPino ? '' : ' · sem pino'), 758, y + 31, {
+        tamanho: 22, minimo: 18, cor: CORES_VIDEO.textoFraco,
+        alinhamento: 'left', maxLargura: 248, maxLinhas: 1, alpha: p
+      });
+    });
+    if (restantes > 0) {
+      desenharTexto(ctx, '+ ' + fmt(restantes) + ' outros lugares', 858, 504 + visiveis.length * alturaLinha, {
+        tamanho: 26, minimo: 21, cor: CORES_VIDEO.textoFraco,
+        maxLargura: 292, maxLinhas: 1, alpha: entrada(local, 1.5, 0.5)
+      });
+    }
+
+    // Inset de Afonso Cláudio: Casa/Trabalho e vizinhos ficam colados
+    // na escala estadual. Posições aproximadas por bairro, sem ruas.
+    const clusterAC = dados.comPino.filter((item) =>
+      item.lng >= -41.30 && item.lng <= -40.95 && item.lat >= -20.30 && item.lat <= -19.90);
+    const pInset = entrada(local, 1.15, 0.65);
+    if (clusterAC.length >= 2) {
+      cartaoVideo(ctx, 56, 1442, 608, 300, pInset);
+      desenharTexto(ctx, 'AFONSO CLÁUDIO · AMPLIAÇÃO', 360, 1464, {
+        tamanho: 28, minimo: 22, peso: 800, cor: CORES_VIDEO.textoFraco,
+        maxLargura: 560, maxLinhas: 1, alpha: pInset
+      });
+      const caixaInset = { x: 96, y: 1512, largura: 528, altura: 178 };
+      const projetarInset = (item) => ({
+        x: caixaInset.x + ((item.lng - (-41.20)) / ((-41.02) - (-41.20))) * caixaInset.largura,
+        y: caixaInset.y + (((-20.015) - item.lat) / ((-20.015) - (-20.145))) * caixaInset.altura
+      });
+      const pontosInset = clusterAC.map((item) => {
+        const p = projetarInset(item);
+        return {
+          local: item,
+          x: Math.max(caixaInset.x + 34, Math.min(caixaInset.x + caixaInset.largura - 34, p.x)),
+          y: Math.max(caixaInset.y + 30, Math.min(caixaInset.y + caixaInset.altura - 30, p.y)),
+          raio: 16 + Math.sqrt(item.minutos / Math.max(1, ...clusterAC.map((l) => l.minutos))) * 12
+        };
+      });
+      // Afastamento só de exibição: na ampliação os pontos de Afonso
+      // Cláudio nascem quase no mesmo lugar; sem isso os rótulos se
+      // atropelam. Casa/Trabalho seguem aproximados por bairro.
+      for (let rodada = 0; rodada < 90; rodada++) {
+        let mexeu = false;
+        for (let i = 0; i < pontosInset.length; i++) {
+          for (let j = i + 1; j < pontosInset.length; j++) {
+            const a = pontosInset[i], b = pontosInset[j];
+            let dx = b.x - a.x, dy = b.y - a.y;
+            let dist = Math.hypot(dx, dy);
+            if (dist >= 108) continue;
+            if (dist < 0.01) { dx = 46; dy = (j - i) * 28; dist = Math.hypot(dx, dy); }
+            const empurrao = (108 - dist) / 2;
+            a.x -= (dx / dist) * empurrao; a.y -= (dy / dist) * empurrao;
+            b.x += (dx / dist) * empurrao; b.y += (dy / dist) * empurrao;
+            [a, b].forEach((ponto) => {
+              ponto.x = Math.max(caixaInset.x + 34, Math.min(caixaInset.x + caixaInset.largura - 34, ponto.x));
+              ponto.y = Math.max(caixaInset.y + 30, Math.min(caixaInset.y + caixaInset.altura - 30, ponto.y));
+            });
+            mexeu = true;
+          }
+        }
+        if (!mexeu) break;
+      }
+      // Rótulos em fileiras próprias, com linha-guia até o pino.
+      const rotulosInset = pontosInset.slice().sort((a, b) => a.y - b.y);
+      let ultimoRotuloY = caixaInset.y - 40;
+      rotulosInset.forEach((ponto) => {
+        ponto.rotuloY = Math.max(ponto.y - 16, ultimoRotuloY + 40);
+        ultimoRotuloY = ponto.rotuloY;
+      });
+      const excesso = ultimoRotuloY - (caixaInset.y + caixaInset.altura - 34);
+      if (excesso > 0) rotulosInset.forEach((ponto) => { ponto.rotuloY -= excesso; });
+      pontosInset.forEach((ponto) => {
+        const p = entrada(local, Math.max(1.25, atrasoPino(ponto.local)), 0.45);
+        const aDireita = ponto.x < 390;
+        const rotuloX = ponto.x + (aDireita ? ponto.raio + 12 : -ponto.raio - 12);
+        ctx.save();
+        ctx.globalAlpha *= p * pInset * 0.65;
+        ctx.beginPath();
+        ctx.moveTo(ponto.x, ponto.y);
+        ctx.lineTo(rotuloX, ponto.rotuloY + 16);
+        ctx.strokeStyle = CORES_VIDEO.textoFraco;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+        desenharPinoMapa(ctx, ponto, p * pInset, 0.6 + 0.4 * p);
+        desenharTexto(ctx, ponto.local.nomeExibicao, rotuloX, ponto.rotuloY, {
+          tamanho: 26, minimo: 19, peso: 700,
+          alinhamento: aDireita ? 'left' : 'right',
+          maxLargura: aDireita ? 640 - rotuloX : rotuloX - 76,
+          maxLinhas: 1, alpha: p * pInset
+        });
+      });
+    } else {
+      cartaoVideo(ctx, 56, 1442, 608, 300, pInset);
+      desenharTexto(ctx, 'Cada número do mapa é o mesmo número da lista.', 360, 1548, {
+        tamanho: 36, minimo: 28, cor: CORES_VIDEO.textoSuave,
+        maxLargura: 540, maxLinhas: 3, alpha: pInset
+      });
+    }
+    const notas = [];
+    if (dados.locais.some((l) => l.aproximado)) notas.push('Casa e Trabalho: posição aproximada por bairro.');
+    if (dados.semPino.length) notas.push(fmt(dados.semPino.length) + (dados.semPino.length === 1 ? ' lugar sem pino.' : ' lugares sem pino.'));
+    if (dados.sessoesSemLocal) notas.push(fmt(dados.sessoesSemLocal) + (dados.sessoesSemLocal === 1 ? ' sessão sem local.' : ' sessões sem local.'));
+    cartaoVideo(ctx, 692, 1442, 332, 300, pInset);
+    desenharTexto(ctx, notas.join(' ') || 'Cada número do mapa é o mesmo número da lista.', 858, 1492, {
+      tamanho: 31, minimo: 24, cor: CORES_VIDEO.textoSuave,
+      maxLargura: 282, maxLinhas: 6, alpha: pInset
+    });
+  }
+
   function cenaConquistas(ctx, resumo, local) {
     const c = resumo.conquistas || {};
     tituloCena(ctx, 'Retrospectiva ' + resumo.ano, 'Conquistas', local);
@@ -1550,6 +1916,7 @@ const Retrospectiva = (() => {
     if (resumo.diaRecorde || ritmo.maiorSequencia > 1) {
       cenas.push({ id: 'diaRecordeMes', titulo: 'Seu dia recorde', duracao: 2.6 });
     }
+    if (temLocais(resumo)) cenas.push({ id: 'locais', titulo: 'Onde você leu', duracao: 3.6 });
     if (resumo.autorTop || resumo.generoTop) {
       cenas.push({ id: 'autorGenero', titulo: 'Autor e gênero do mês', duracao: 2.2 });
     }
@@ -2046,7 +2413,7 @@ const Retrospectiva = (() => {
     abertura: cenaAbertura, numeros: cenaNumeros, mosaico: cenaMosaico,
     livroDoAno: cenaLivroDoAno, livroMaisTempo: cenaLivroMaisTempo,
     diaRecorde: cenaDiaRecorde, ritmo: cenaRitmo,
-    autorGenero: cenaAutorGenero, conquistas: cenaConquistas,
+    autorGenero: cenaAutorGenero, locais: cenaLocais, conquistas: cenaConquistas,
     citacao: cenaCitacao, fecho: cenaFecho,
     aberturaMes: cenaAberturaMes, numerosMes: cenaNumerosMes,
     capasMes: cenaCapasMes, lendoAgora: cenaLendoAgora,
@@ -2801,5 +3168,6 @@ const Retrospectiva = (() => {
     _video: { VIDEO, montarCenas, montarCenasMes, duracaoTotal, cenaEm, escolherMimeVideo, desenharQuadro, comparacoesTexto,
       comparacaoMesLinhas, rotuloPeriodo, mesAnteriorPadrao, parseMesInput,
       duracaoCitacao, citacaoLonga, planejarCitacao, quebrarTextoCompleto, nomesDoTopo, juntarNomes, detalheTopo,
+      dadosLocais, temLocais, posicoesPinosMapa, projetarES, CONTORNO_ES,
       corrigirDuracaoMp4, corrigirDuracaoWebm, corrigirDuracaoVideo } };
 })();
