@@ -3862,6 +3862,16 @@ const API = (() => {
     if (error) throw new Error(error.message);
     return { status: 'ok', id: data.id };
   }
+  async function atualizarAnotacao(a) {
+    if (!a || !a.id) throw new Error('Anotação sem identificação.');
+    const row = { livro_id: a.livroID || null, capitulo: a.capitulo || '', pagina: a.pagina || '', categoria: a.categoria || 'Geral', resumo: a.resumo || '', trecho: a.trecho || '', comentario: a.comentario || '' };
+    const { data, error } = await sb.from('anotacoes').update(row).eq('id', a.id).select('*').single();
+    if (error) throw new Error(error.message);
+    return { status: 'ok', anotacao: {
+      ID: data.id, LivroID: data.livro_id, 'Capítulo': data.capitulo || '', 'Página': data.pagina || '', Categoria: data.categoria || '',
+      Resumo: data.resumo || '', Trecho: data.trecho || '', 'Comentário': data.comentario || '', Imagem: data.imagem || '', Data: data.data || ''
+    } };
+  }
   async function listarAnotacoes(livroID) {
     let query = sb.from('anotacoes').select('*').order('data', { ascending: false });
     if (livroID) query = query.eq('livro_id', livroID);
@@ -4147,6 +4157,7 @@ const API = (() => {
       case 'listAchievements': return listarConquistas();
       case 'addNote': return adicionarAnotacao(dados.anotacao);
       case 'listNotes': return listarAnotacoes(dados.livroID || null);
+      case 'updateNote': return atualizarAnotacao(dados.anotacao);
       case 'addQuote': return adicionarCitacao(dados.citacao);
       case 'listQuotes': return listarCitacoes();
       case 'addWish': return adicionarDesejo(dados.desejo);

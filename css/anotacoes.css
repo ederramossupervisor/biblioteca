@@ -192,3 +192,23 @@
   15%, 60% { box-shadow: 0 0 0 3px var(--primary); }
 }
 
+
+/* Botão de editar no post-it */
+.anotacao-card .editar-anotacao,
+.anotacao-card .compartilhar-anotacao {
+  min-width: 36px;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+.anotacao-card .editar-anotacao {
+  font-size: 0.9rem;
+  opacity: 0.7;
+  transition: opacity 0.2s;
+}
+.anotacao-card .editar-anotacao:hover {
+  opacity: 1;
+  color: var(--primary) !important;
+}

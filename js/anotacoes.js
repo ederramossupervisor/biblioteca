@@ -1,6 +1,8 @@
 const Anotacoes = (() => {
   let todasAnotacoes = [];
   let livrosCache = [];
+  let editandoId = null;
+  let formularioLigado = false;
 
   async function init() {
     const page = document.getElementById('page-anotacoes');
@@ -10,6 +12,7 @@ const Anotacoes = (() => {
     await carregarLivrosCache();
     await carregarTodasAnotacoes();
     configurarPesquisa();
+    configurarFormularioEdicao();
     carregarGrifos();
     document.getElementById('tab-grifos')?.addEventListener('shown.bs.tab', carregarGrifos);
     console.log('✅ Módulo Anotações pronto.');
@@ -112,31 +115,113 @@ const Anotacoes = (() => {
     renderizarAnotacoes(todasAnotacoes);
   }
 
+  function aplicarPesquisa() {
+    const searchInput = document.getElementById('anotacoes-search');
+    const termo = searchInput ? searchInput.value.toLowerCase().trim() : '';
+    if (!termo) {
+      renderizarAnotacoes(todasAnotacoes);
+      return;
+    }
+    const filtradas = todasAnotacoes.filter(anot => {
+      const livro = livrosCache.find(l => l.ID === anot.LivroID);
+      const nomeLivro = livro ? livro.Título + ' ' + livro.Autor : '';
+      const campos = [
+        nomeLivro,
+        anot.Capítulo || '',
+        anot.Trecho || '',
+        anot['Comentário'] || '',
+        anot.Resumo || '',
+        anot.Categoria || ''
+      ];
+      return campos.some(campo => String(campo || '').toLowerCase().includes(termo));
+    });
+    renderizarAnotacoes(filtradas);
+  }
+
   function configurarPesquisa() {
     const searchInput = document.getElementById('anotacoes-search');
-    if (searchInput) {
-      searchInput.addEventListener('input', (e) => {
-        const termo = e.target.value.toLowerCase().trim();
-        if (!termo) {
-          renderizarAnotacoes(todasAnotacoes);
-          return;
-        }
-        const filtradas = todasAnotacoes.filter(anot => {
-          const livro = livrosCache.find(l => l.ID === anot.LivroID);
-          const nomeLivro = livro ? livro.Título + ' ' + livro.Autor : '';
-          const campos = [
-            nomeLivro,
-            anot.Capítulo || '',
-            anot.Trecho || '',
-            anot['Comentário'] || '',
-            anot.Resumo || '',
-            anot.Categoria || ''
-          ];
-          return campos.some(campo => String(campo || '').toLowerCase().includes(termo));
-        });
-        renderizarAnotacoes(filtradas);
-      });
+    if (searchInput && !searchInput.dataset.ligado) {
+      searchInput.dataset.ligado = '1';
+      searchInput.addEventListener('input', aplicarPesquisa);
     }
+  }
+
+  // ===== Editar anotação =====
+  function abrirEdicao(anotacao) {
+    editandoId = anotacao.ID;
+
+    const selectLivro = document.getElementById('editar-anotacao-livro');
+    const livrosOrdenados = [...livrosCache].sort((a, b) =>
+      String(a.Título || '').localeCompare(String(b.Título || ''), 'pt-BR'));
+    selectLivro.innerHTML = livrosOrdenados.map(l =>
+      `<option value="${Util.escapeHTML(l.ID)}">${Util.escapeHTML(l.Título || 'Sem título')}${l.Autor ? ' — ' + Util.escapeHTML(l.Autor) : ''}</option>`
+    ).join('');
+    selectLivro.value = anotacao.LivroID || '';
+
+    const selectCategoria = document.getElementById('editar-anotacao-categoria');
+    const categoria = anotacao.Categoria || 'Geral';
+    if (![...selectCategoria.options].some(o => o.value === categoria)) {
+      const opcao = document.createElement('option');
+      opcao.value = categoria;
+      opcao.textContent = categoria;
+      selectCategoria.appendChild(opcao);
+    }
+    selectCategoria.value = categoria;
+
+    document.getElementById('editar-anotacao-capitulo').value = anotacao.Capítulo || '';
+    document.getElementById('editar-anotacao-pagina').value = anotacao.Página || '';
+    document.getElementById('editar-anotacao-resumo').value = anotacao.Resumo || '';
+    document.getElementById('editar-anotacao-trecho').value = anotacao.Trecho || '';
+    document.getElementById('editar-anotacao-comentario').value = anotacao['Comentário'] || '';
+
+    const modal = bootstrap.Modal.getOrCreateInstance(document.getElementById('modal-editar-anotacao'));
+    modal.show();
+  }
+
+  function configurarFormularioEdicao() {
+    if (formularioLigado) return;
+    const form = document.getElementById('form-editar-anotacao');
+    if (!form) return;
+    formularioLigado = true;
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!editandoId) return;
+
+      const dados = {
+        id: editandoId,
+        livroID: document.getElementById('editar-anotacao-livro').value || null,
+        categoria: document.getElementById('editar-anotacao-categoria').value || 'Geral',
+        capitulo: document.getElementById('editar-anotacao-capitulo').value.trim(),
+        pagina: document.getElementById('editar-anotacao-pagina').value.trim(),
+        resumo: document.getElementById('editar-anotacao-resumo').value.trim(),
+        trecho: document.getElementById('editar-anotacao-trecho').value.trim(),
+        comentario: document.getElementById('editar-anotacao-comentario').value.trim()
+      };
+
+      if (!dados.resumo && !dados.trecho && !dados.comentario) {
+        Util.toast('A anotação precisa de algum texto: resumo, trecho ou comentário.', 'warning');
+        return;
+      }
+
+      const botao = document.getElementById('btn-salvar-anotacao');
+      botao.disabled = true;
+      try {
+        const resp = await API.enviar({ acao: 'updateNote', anotacao: dados });
+        const atualizada = resp && resp.anotacao;
+        const indice = todasAnotacoes.findIndex(a => String(a.ID) === String(editandoId));
+        if (indice >= 0 && atualizada) todasAnotacoes[indice] = atualizada;
+        DB.salvarAnotacoes(todasAnotacoes).catch(() => {});
+        bootstrap.Modal.getInstance(document.getElementById('modal-editar-anotacao'))?.hide();
+        aplicarPesquisa();
+        Util.toast('Anotação atualizada.', 'success');
+      } catch (erro) {
+        console.error('Erro ao editar anotação:', erro);
+        Util.toast('Não consegui salvar a anotação. Confira a conexão e tente de novo.', 'danger');
+      } finally {
+        botao.disabled = false;
+      }
+    });
   }
 
   function abrirModalCompartilhamento(trecho, livro, autor, urlCapa) {
@@ -341,6 +426,10 @@ const Anotacoes = (() => {
         <div class="cabecalho d-flex justify-content-between align-items-center mb-2">
           <span class="badge bg-secondary">${Util.escapeHTML(a.Categoria) || 'Geral'}</span>
           <div class="d-flex align-items-center gap-1">
+            <button class="btn btn-sm btn-link p-0 text-secondary editar-anotacao"
+                    title="Editar anotação" aria-label="Editar anotação">
+              <i class="fas fa-pen"></i>
+            </button>
             ${trecho ? `
             <button class="btn btn-sm btn-link p-0 text-secondary compartilhar-anotacao" 
                     title="Compartilhar como citação" 
@@ -368,6 +457,13 @@ const Anotacoes = (() => {
       `;
 
       container.appendChild(div);
+    });
+
+    container.querySelectorAll('.editar-anotacao').forEach((btn, indice) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        abrirEdicao(lista[indice]);
+      });
     });
 
     container.querySelectorAll('.compartilhar-anotacao').forEach(btn => {

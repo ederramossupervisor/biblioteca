@@ -1581,6 +1581,63 @@
       </div>
     </div>
 
+    <!-- Modal: editar anotação -->
+    <div class="modal fade" id="modal-editar-anotacao" tabindex="-1" aria-labelledby="modalEditarAnotacaoLabel" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="modalEditarAnotacaoLabel"><i class="fas fa-pen me-2"></i>Editar anotação</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+          </div>
+          <form id="form-editar-anotacao">
+            <div class="modal-body">
+              <div class="mb-3">
+                <label for="editar-anotacao-livro" class="form-label">Livro</label>
+                <select id="editar-anotacao-livro" class="form-select"></select>
+              </div>
+              <div class="row g-3 mb-3">
+                <div class="col-md-4">
+                  <label for="editar-anotacao-categoria" class="form-label">Categoria</label>
+                  <select id="editar-anotacao-categoria" class="form-select">
+                    <option value="Geral">Geral</option>
+                    <option value="Reflexão">Reflexão</option>
+                    <option value="Personagem">Personagem</option>
+                    <option value="Enredo">Enredo</option>
+                    <option value="Citação">Citação</option>
+                  </select>
+                </div>
+                <div class="col-md-4">
+                  <label for="editar-anotacao-capitulo" class="form-label">Capítulo</label>
+                  <input type="text" id="editar-anotacao-capitulo" class="form-control" placeholder="Opcional">
+                </div>
+                <div class="col-md-4">
+                  <label for="editar-anotacao-pagina" class="form-label">Página</label>
+                  <input type="text" inputmode="numeric" id="editar-anotacao-pagina" class="form-control" placeholder="Opcional">
+                </div>
+              </div>
+              <div class="mb-3">
+                <label for="editar-anotacao-resumo" class="form-label">Resumo</label>
+                <textarea id="editar-anotacao-resumo" class="form-control" rows="2"></textarea>
+              </div>
+              <div class="mb-3">
+                <label for="editar-anotacao-trecho" class="form-label">Trecho</label>
+                <textarea id="editar-anotacao-trecho" class="form-control" rows="3"></textarea>
+              </div>
+              <div class="mb-0">
+                <label for="editar-anotacao-comentario" class="form-label">Comentário</label>
+                <textarea id="editar-anotacao-comentario" class="form-control" rows="4"></textarea>
+                <div class="form-text">Nas anotações de citação, é aqui que o texto da citação costuma ficar.</div>
+              </div>
+            </div>
+            <div class="modal-footer">
+              <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+              <button type="submit" class="btn btn-primary" id="btn-salvar-anotacao"><i class="fas fa-save me-1"></i>Salvar</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+
     <div id="page-desejos" class="page">
       <div class="container py-4">
         <ul class="nav nav-tabs mb-4" id="desejosTabs" role="tablist">
