@@ -1,5 +1,5 @@
 // Calixteca – Service Worker v36 (shell completo + cache sob demanda para libs pesadas + cache de imagens/capas)
-const CACHE_NAME = 'leituras-v42';
+const CACHE_NAME = 'leituras-v43';
 const RUNTIME_CACHE_NAME = 'leituras-runtime-v15';
 
 // App shell: tudo que o app precisa pra funcionar offline logo de cara.
@@ -30,6 +30,8 @@ const ASSETS = [
   './css/dark-mode.css',
   './css/splash.css',
   './css/login.css',
+  './css/instalar-app.css',
+  './js/instalar-app.js',
   './js/supabase-client.js',
   './js/perfil.js',
   './js/circulo.js',
@@ -60,7 +62,6 @@ const ASSETS = [
   './js/tema-sazonal.js',
   './js/sync-status.js',
   './js/lembretes.js',
-  './js/busca-global.js',
   './js/auditoria.js',
   './js/leitor.js',
   './js/app.js',
@@ -94,7 +95,10 @@ const RUNTIME_PATTERNS = [
 self.addEventListener('install', event => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS))
+    caches.open(CACHE_NAME).then(cache =>
+      // Um arquivo faltando não pode derrubar a instalação inteira do SW.
+      Promise.allSettled(ASSETS.map(asset => cache.add(asset)))
+    )
   );
 });
 
