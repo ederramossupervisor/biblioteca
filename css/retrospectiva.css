@@ -323,6 +323,11 @@
 .retro-locais-contorno { fill: rgba(246, 243, 236, 0.92); stroke: rgba(227, 179, 65, 0.9); stroke-width: 1.6; }
 .retro-locais-destaque { fill: rgba(227, 179, 65, 0.55); stroke: rgba(227, 179, 65, 0.95); stroke-width: 1.2; }
 .retro-local-pino { fill: #E3B341; stroke: #46543F; stroke-width: 1; }
+.retro-local-cluster { fill: #46543F; stroke: #E3B341; stroke-width: 1.6; }
+.retro-local-cluster-numero {
+  fill: #FFFEFB; font-size: 8px; font-weight: 800;
+  text-anchor: middle; pointer-events: none;
+}
 .retro-locais-lista {
   list-style: none; margin: 0; padding: 0; min-width: 0; flex: 1;
   display: flex; flex-direction: column; gap: 5px;

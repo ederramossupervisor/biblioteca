@@ -861,27 +861,18 @@ const Retrospectiva = (() => {
     return false;
   }
   function caixaGeoMundo(comPino) {
-    // Mundo recortado em volta dos pontos, com respiro: Lisboa + ES
-    // vira um Atlântico legível, não um pontinho no planisfério.
-    const lngs = comPino.map((l) => l.lng), lats = comPino.map((l) => l.lat);
-    let lngMin = Math.min(...lngs), lngMax = Math.max(...lngs);
-    let latMin = Math.min(...lats), latMax = Math.max(...lats);
-    const respiroLng = Math.max(16, (lngMax - lngMin) * 0.22);
-    const respiroLat = Math.max(10, (latMax - latMin) * 0.16);
-    lngMin -= respiroLng; lngMax += respiroLng;
-    latMin -= respiroLat; latMax += respiroLat;
-    if (lngMax - lngMin < 48) {
-      const meio = (lngMin + lngMax) / 2;
-      lngMin = meio - 24; lngMax = meio + 24;
+    // Recorte atlântico fixo e legível quando os pontos estão entre
+    // América/Europa/África: América do Sul inteira de um lado,
+    // Europa e África do outro, sem linhas de corte atravessando o
+    // meio da cena. Lisboa cai sobre Portugal, o ES sobre o Brasil.
+    // Fora dessa faixa (Ásia, Oceania, travessia do Pacífico), o
+    // planisfério inteiro, com os pinos nas posições reais.
+    const atlantico = comPino.every((l) =>
+      l.lng >= -88 && l.lng <= 38 && l.lat >= -58 && l.lat <= 74);
+    if (atlantico) {
+      return { lngMin: -84, lngMax: 34, latMin: -57, latMax: 73, atlantico: true };
     }
-    if (latMax - latMin < 36) {
-      const meio = (latMin + latMax) / 2;
-      latMin = meio - 18; latMax = meio + 18;
-    }
-    return {
-      lngMin: Math.max(-180, lngMin), lngMax: Math.min(180, lngMax),
-      latMin: Math.max(-90, latMin), latMax: Math.min(88, latMax)
-    };
+    return { lngMin: -180, lngMax: 180, latMin: -58, latMax: 85, atlantico: false };
   }
   // Classifica os pinos e escolhe a extensão. Quem ficar fora da
   // caixa escolhida (ex.: latitude extrema) volta em foraDoMapa,
@@ -901,12 +892,69 @@ const Retrospectiva = (() => {
     if (extensao === 'mundo') {
       mapa.caixaGeo = caixaGeoMundo(pinos);
       mapa.latMedia = (mapa.caixaGeo.latMin + mapa.caixaGeo.latMax) / 2;
+      if (mapa.caixaGeo.atlantico) {
+        mapa.rotulo = 'MUNDO · ATLÂNTICO';
+        mapa.nome = 'mundo, recorte atlântico';
+        mapa.aria = 'Mapa do mundo, recorte atlântico';
+      }
     }
     const g = mapa.caixaGeo;
     const desenhaveis = pinos.filter((l) =>
       l.lng >= g.lngMin && l.lng <= g.lngMax && l.lat >= g.latMin && l.lat <= g.latMax);
     const foraDoMapa = pinos.filter((l) => !desenhaveis.includes(l));
     return { extensao, mapa, desenhaveis, foraDoMapa };
+  }
+  // No mapa ampliado (Brasil/América do Sul/mundo), os lugares do ES
+  // são próximos demais para pinos individuais: afastá-los para
+  // caber espalharia Casa/Trabalho por outros estados/países,
+  // fingindo outra cidade. Acima de 3 lugares capixabas, eles viram
+  // um marcador de cluster sobre o Espírito Santo ("15 lugares no
+  // ES"), ligado à ampliação estadual onde cada pino aparece. Os
+  // lugares de fora ficam nas coordenadas reais, com deslocamento
+  // de exibição pequeno e linha-guia para o ponto verdadeiro.
+  function agruparPinosMapa(classificacao) {
+    const desenhaveis = (classificacao && classificacao.desenhaveis) || [];
+    const noES = desenhaveis.filter((item) =>
+      dentroContornos(item.lng, item.lat, MAPAS_LOCAIS.es.contornos, MAPAS_LOCAIS.es.tolerancia));
+    // Poucos lugares no ES só aparecem individualmente se estiverem
+    // longe um do outro; Casa e Trabalho, praticamente no mesmo
+    // ponto, também viram cluster em vez de se separarem à força.
+    const pertoDemais = noES.some((a, i) => noES.slice(i + 1).some((b) =>
+      Math.hypot(a.lng - b.lng, a.lat - b.lat) < 0.4));
+    if (!classificacao || classificacao.extensao === 'es' ||
+        (noES.length <= 3 && !pertoDemais)) {
+      return { individuais: desenhaveis, clusterES: null, noES };
+    }
+    const mediana = (valores) => {
+      const ordenados = valores.slice().sort((a, b) => a - b);
+      const meio = Math.floor(ordenados.length / 2);
+      return ordenados.length % 2
+        ? ordenados[meio]
+        : (ordenados[meio - 1] + ordenados[meio]) / 2;
+    };
+    let lng = mediana(noES.map((item) => item.lng));
+    let lat = mediana(noES.map((item) => item.lat));
+    if (!dentroContornos(lng, lat, MAPAS_LOCAIS.es.contornos, 0)) {
+      // Mediana fora da forma do estado: centro seguro do ES.
+      lng = -40.65; lat = -19.85;
+    }
+    const posicoes = noES.map((item) => item.posicao).sort((a, b) => a - b);
+    return {
+      individuais: desenhaveis.filter((item) => !noES.includes(item)),
+      noES,
+      clusterES: {
+        locais: noES,
+        total: noES.length,
+        lng, lat,
+        minutos: noES.reduce((soma, item) => soma + (item.minutos || 0), 0),
+        sessoes: noES.reduce((soma, item) => soma + (item.sessoes || 0), 0),
+        primeiraData: noES.map((item) => item.primeiraData || '').filter(Boolean).sort()[0] || '',
+        rotulo: fmt(noES.length) + ' lugares no ES',
+        faixa: posicoes.length > 1
+          ? 'nº ' + posicoes[0] + '–' + posicoes[posicoes.length - 1]
+          : 'nº ' + posicoes[0]
+      }
+    };
   }
   // Recorta um polígono geográfico na caixa do mapa. Sem isso, um
   // continente que sai do recorte (África/Europa no Atlântico)
@@ -1102,13 +1150,26 @@ const Retrospectiva = (() => {
       }
       const contornos = mapa.contornos.map((poligono) =>
         poligonoSvg(poligono, 'retro-locais-contorno')).join('');
+      // Mesmo agrupamento da cena do vídeo: no mini mapa ampliado,
+      // o aglomerado capixaba é um cluster sobre o ES, sem pinos
+      // individuais espalhados; os de fora ficam no ponto real.
+      const agrupamento = agruparPinosMapa(classificacao);
       const maxMinutos = Math.max(1, ...classificacao.desenhaveis.map((l) => l.minutos));
-      const pinos = classificacao.desenhaveis.map((local) => {
+      let pinos = agrupamento.individuais.map((local) => {
         const q = projetarMapa(local.lng, local.lat, caixa, mapa);
         const r = 2.6 + Math.sqrt(local.minutos / maxMinutos) * 4.6;
         return '<circle cx="' + q.x.toFixed(1) + '" cy="' + q.y.toFixed(1) + '" r="' + r.toFixed(1) +
           '" class="retro-local-pino"><title>' + esc(local.nomeExibicao) + '</title></circle>';
       }).join('');
+      if (agrupamento.clusterES) {
+        const c = agrupamento.clusterES;
+        const q = projetarMapa(c.lng, c.lat, caixa, mapa);
+        pinos += '<circle cx="' + q.x.toFixed(1) + '" cy="' + q.y.toFixed(1) +
+          '" r="7.5" class="retro-local-pino retro-local-cluster"><title>' +
+          esc(c.rotulo) + '</title></circle>' +
+          '<text x="' + q.x.toFixed(1) + '" y="' + (q.y + 2.6).toFixed(1) +
+          '" class="retro-local-cluster-numero">' + fmt(c.total) + '</text>';
+      }
       svgMapa = '<svg class="retro-locais-mapa" viewBox="0 0 100 ' + alturaSvg +
         '" role="img" aria-label="' + esc(mapa.aria) + ' com os lugares de leitura">' +
         contornos + destaque + pinos + '</svg>';
@@ -2132,13 +2193,19 @@ const Retrospectiva = (() => {
       desenharContornos(CONTORNO_BRASIL, caixaMapa, mapa,
         'rgba(227,179,65,0.45)', 'rgba(180,138,30,0.9)', 3);
     }
-    const pontos = posicoesPinosMapa(classificacao.desenhaveis, caixaMapa, mapa,
+    // Mapa ampliado: aglomerado capixaba vira cluster sobre o ES;
+    // pinos de fora ficam nas coordenadas reais, com deslocamento
+    // máximo pequeno (nunca outro estado/país) e linha-guia.
+    const agrupamento = agruparPinosMapa(classificacao);
+    const tetoDeslocamento = classificacao.extensao === 'brasil' ? 30
+      : classificacao.extensao === 'americaSul' ? 26 : 20;
+    const pontos = posicoesPinosMapa(agrupamento.individuais, caixaMapa, mapa,
       classificacao.extensao === 'es' ? undefined
-        : { raioBase: 12, raioExtra: 14, folga: 6, afastamentoMax: 104 });
+        : { raioBase: 11, raioExtra: 12, folga: 6, afastamentoMax: tetoDeslocamento });
     // Linha-guia do ponto real ao pino afastado só para leitura.
     pontos.forEach((ponto) => {
       const desloc = Math.hypot(ponto.x - ponto.origemX, ponto.y - ponto.origemY);
-      if (desloc < 10) return;
+      if (desloc < 8) return;
       const p = entrada(local, atrasoPino(ponto.local), 0.45);
       ctx.save();
       ctx.globalAlpha *= p * 0.55;
@@ -2159,6 +2226,135 @@ const Retrospectiva = (() => {
       const p = entrada(local, atrasoPino(ponto.local), 0.45);
       desenharPinoMapa(ctx, ponto, p, 0.55 + 0.45 * p);
     });
+    // Marcador de cluster do ES + ligação visual com a ampliação.
+    let pontoCluster = null;
+    if (agrupamento.clusterES) {
+      const cluster = agrupamento.clusterES;
+      const q = projetarMapa(cluster.lng, cluster.lat, caixaMapa, mapa);
+      pontoCluster = { x: q.x, y: q.y, raio: 31 };
+      const primeiroES = cluster.locais.slice().sort((a, b) =>
+        String(a.primeiraData).localeCompare(String(b.primeiraData)) || a.posicao - b.posicao)[0];
+      const pCluster = entrada(local, atrasoPino(primeiroES), 0.5);
+      if (temInset) {
+        // Linha pontilhada do cluster até o painel de ampliação.
+        ctx.save();
+        ctx.globalAlpha *= pCluster * 0.75;
+        ctx.beginPath();
+        ctx.moveTo(q.x + pontoCluster.raio, q.y - 10);
+        ctx.lineTo(676, 620);
+        ctx.setLineDash([7, 7]);
+        ctx.strokeStyle = '#E3B341';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.save();
+      ctx.globalAlpha *= pCluster;
+      ctx.beginPath();
+      ctx.arc(q.x, q.y, pontoCluster.raio + 7, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(227,179,65,0.25)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(q.x, q.y, pontoCluster.raio, 0, Math.PI * 2);
+      ctx.fillStyle = '#46543F';
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#E3B341';
+      ctx.stroke();
+      ctx.fillStyle = '#FFFEFB';
+      ctx.font = fonteVideo(30, 800);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(fmt(cluster.total), q.x, q.y + 1);
+      ctx.restore();
+    }
+    // Rótulos dos lugares de fora (e do cluster) em pílulas, para a
+    // geografia ler de imediato: Rio, São Paulo, Belo Horizonte,
+    // Lisboa sobre Portugal. Posição escolhida sem cobrir pinos.
+    if (classificacao.extensao !== 'es') {
+      const obstaculos = pontos.map((ponto) => ({ x: ponto.x, y: ponto.y, raio: ponto.raio + 4 }));
+      if (pontoCluster) obstaculos.push({ x: pontoCluster.x, y: pontoCluster.y, raio: pontoCluster.raio + 4 });
+      const rotulosPostos = [];
+      const desenharRotuloMapa = (texto, ancoraX, ancoraY, raioAncora, alpha) => {
+        ctx.save();
+        ctx.font = fonteVideo(24, 700);
+        const largura = ctx.measureText(texto).width + 28;
+        const altura = 40;
+        // Busca em anéis ao redor da âncora: a posição vencedora é a
+        // mais perto que não cobre outro pino nem outro rótulo (a
+        // própria âncora não conta como obstáculo).
+        const outros = obstaculos.filter((o) =>
+          Math.hypot(o.x - ancoraX, o.y - ancoraY) > 1);
+        let melhor = null;
+        [raioAncora + 34, raioAncora + 74, raioAncora + 118, raioAncora + 166].forEach((dist) => {
+          for (let grau = 0; grau < 360; grau += 15) {
+            const rad = (grau * Math.PI) / 180;
+            const x = ancoraX + Math.cos(rad) * dist - largura / 2;
+            const y = ancoraY + Math.sin(rad) * dist - altura / 2;
+            if (x < caixaMapa.x + 2 || y < caixaMapa.y + 2 ||
+                x + largura > caixaMapa.x + caixaMapa.largura - 2 ||
+                y + altura > caixaMapa.y + caixaMapa.altura - 2) continue;
+            let penalidade = dist;
+            // O rótulo não pode cobrir o número do próprio pino.
+            const cxA = Math.max(x, Math.min(ancoraX, x + largura));
+            const cyA = Math.max(y, Math.min(ancoraY, y + altura));
+            if (Math.hypot(ancoraX - cxA, ancoraY - cyA) < raioAncora + 3) {
+              penalidade += 3000;
+            }
+            outros.forEach((o) => {
+              const cx = Math.max(x, Math.min(o.x, x + largura));
+              const cy = Math.max(y, Math.min(o.y, y + altura));
+              if (Math.hypot(o.x - cx, o.y - cy) < o.raio + 2) penalidade += 4000;
+            });
+            rotulosPostos.forEach((r) => {
+              const sobreX = Math.min(x + largura, r.x + r.largura) - Math.max(x, r.x);
+              const sobreY = Math.min(y + altura, r.y + r.altura) - Math.max(y, r.y);
+              if (sobreX > -6 && sobreY > -6) penalidade += 4000 + Math.max(0, sobreX) * Math.max(0, sobreY);
+            });
+            if (!melhor || penalidade < melhor.penalidade) {
+              melhor = { x, y, penalidade };
+            }
+          }
+        });
+        const escolhido = melhor || {
+          x: ancoraX - largura / 2, y: ancoraY - raioAncora - altura - 12
+        };
+        const x = Math.max(caixaMapa.x + 2,
+          Math.min(caixaMapa.x + caixaMapa.largura - largura - 2, escolhido.x));
+        const y = Math.max(caixaMapa.y + 2,
+          Math.min(caixaMapa.y + caixaMapa.altura - altura - 2, escolhido.y));
+        rotulosPostos.push({ x, y, largura, altura });
+        ctx.globalAlpha *= alpha;
+        ctx.beginPath();
+        ctx.moveTo(ancoraX, ancoraY);
+        ctx.lineTo(Math.max(x, Math.min(ancoraX, x + largura)),
+          Math.max(y, Math.min(ancoraY, y + altura)));
+        ctx.strokeStyle = 'rgba(70,84,63,0.8)';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        retanguloArredondado(ctx, x, y, largura, altura, 21);
+        ctx.fillStyle = 'rgba(43,39,33,0.88)';
+        ctx.fill();
+        ctx.fillStyle = '#FFFEFB';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(texto, x + largura / 2, y + altura / 2 + 1);
+        ctx.restore();
+      };
+      if (pontoCluster) {
+        const cluster = agrupamento.clusterES;
+        const primeiroES = cluster.locais.slice().sort((a, b) =>
+          String(a.primeiraData).localeCompare(String(b.primeiraData)) || a.posicao - b.posicao)[0];
+        desenharRotuloMapa(cluster.rotulo, pontoCluster.x, pontoCluster.y,
+          pontoCluster.raio, entrada(local, atrasoPino(primeiroES) + 0.15, 0.5));
+      }
+      if (pontos.length <= 6) {
+        pontos.forEach((ponto) => {
+          desenharRotuloMapa(ponto.local.nomeExibicao, ponto.x, ponto.y,
+            ponto.raio, entrada(local, atrasoPino(ponto.local) + 0.15, 0.5));
+        });
+      }
+    }
     // Linha do destaque por cima, para o ES/Brasil não sumir atrás
     // do aglomerado de pinos.
     if (classificacao.extensao === 'brasil') {
@@ -2179,7 +2375,7 @@ const Retrospectiva = (() => {
         tamanho: 24, minimo: 20, cor: CORES_VIDEO.textoFraco,
         maxLargura: 288, maxLinhas: 1, alpha: pInset
       });
-      const caixaInsetMapa = { x: 706, y: 540, largura: 260, altura: 300 };
+      const caixaInsetMapa = { x: 706, y: 536, largura: 260, altura: 332 };
       ctx.save();
       ctx.globalAlpha *= pInset;
       ctx.beginPath();
@@ -2196,7 +2392,26 @@ const Retrospectiva = (() => {
       ctx.stroke();
       ctx.restore();
       const pontosInset = posicoesPinosMapa(pinosES, caixaInsetMapa, MAPAS_LOCAIS.es,
-        { raioBase: 9, raioExtra: 7, folga: 4 });
+        { raioBase: 10.5, raioExtra: 7.5, folga: 5, afastamentoMax: 54 });
+      // Linha-guia até o ponto real quando o pino se afasta para o
+      // número continuar legível dentro da ampliação.
+      pontosInset.forEach((ponto) => {
+        const desloc = Math.hypot(ponto.x - ponto.origemX, ponto.y - ponto.origemY);
+        if (desloc < 9) return;
+        ctx.save();
+        ctx.globalAlpha *= pInset * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(ponto.origemX, ponto.origemY);
+        ctx.lineTo(ponto.x, ponto.y);
+        ctx.strokeStyle = '#46543F';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(ponto.origemX, ponto.origemY, 3.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#46543F';
+        ctx.fill();
+        ctx.restore();
+      });
       pontosInset.slice().sort((a, b) => b.raio - a.raio).forEach((ponto) => {
         const p = entrada(local, Math.max(1.15, atrasoPino(ponto.local)), 0.45);
         desenharPinoMapa(ctx, ponto, p * pInset, 0.6 + 0.4 * p);
@@ -2206,7 +2421,7 @@ const Retrospectiva = (() => {
       const sensiveis = pinosES.filter((item) => item.aproximado);
       const legenda = (sensiveis.length ? sensiveis : pinosES).slice(0, 2);
       legenda.forEach((item, i) => {
-        itemLocal(item, 700, 862 + i * 96, 232,
+        itemLocal(item, 700, 884 + i * 92, 232,
           entrada(local, 1.2 + i * 0.12, 0.5) * pInset, 25, true);
       });
     } else if (temInset) {
@@ -3790,6 +4005,6 @@ const Retrospectiva = (() => {
     _video: { VIDEO, montarCenas, montarCenasMes, duracaoTotal, cenaEm, escolherMimeVideo, desenharQuadro, comparacoesTexto,
       comparacaoMesLinhas, rotuloPeriodo, mesAnteriorPadrao, parseMesInput,
       duracaoCitacao, citacaoLonga, planejarCitacao, quebrarTextoCompleto, nomesDoTopo, juntarNomes, detalheTopo,
-      dadosLocais, temLocais, posicoesPinosMapa, projetarES, projetarMapa, classificarMapaLocais, dentroContornos, MAPAS_LOCAIS, CONTORNO_ES,
+      dadosLocais, temLocais, posicoesPinosMapa, projetarES, projetarMapa, classificarMapaLocais, agruparPinosMapa, dentroContornos, MAPAS_LOCAIS, CONTORNO_ES,
       corrigirDuracaoMp4, corrigirDuracaoWebm, corrigirDuracaoVideo } };
 })();
