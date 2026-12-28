@@ -3872,6 +3872,12 @@ const API = (() => {
       Resumo: data.resumo || '', Trecho: data.trecho || '', 'Comentário': data.comentario || '', Imagem: data.imagem || '', Data: data.data || ''
     } };
   }
+  async function excluirAnotacao(id) {
+    if (!id) throw new Error('Anotação sem identificação.');
+    const { error } = await sb.from('anotacoes').delete().eq('id', id);
+    if (error) throw new Error(error.message);
+    return { status: 'ok' };
+  }
   async function listarAnotacoes(livroID) {
     let query = sb.from('anotacoes').select('*').order('data', { ascending: false });
     if (livroID) query = query.eq('livro_id', livroID);
@@ -4158,6 +4164,7 @@ const API = (() => {
       case 'addNote': return adicionarAnotacao(dados.anotacao);
       case 'listNotes': return listarAnotacoes(dados.livroID || null);
       case 'updateNote': return atualizarAnotacao(dados.anotacao);
+      case 'deleteNote': return excluirAnotacao(dados.id);
       case 'addQuote': return adicionarCitacao(dados.citacao);
       case 'listQuotes': return listarCitacoes();
       case 'addWish': return adicionarDesejo(dados.desejo);

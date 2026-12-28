@@ -212,3 +212,18 @@
   opacity: 1;
   color: var(--primary) !important;
 }
+.anotacao-card .excluir-anotacao {
+  min-width: 36px;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  font-size: 0.9rem;
+  opacity: 0.7;
+  transition: opacity 0.2s;
+}
+.anotacao-card .excluir-anotacao:hover {
+  opacity: 1;
+  color: #b3261e !important;
+}

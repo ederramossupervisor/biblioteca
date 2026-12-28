@@ -2,7 +2,9 @@ const Anotacoes = (() => {
   let todasAnotacoes = [];
   let livrosCache = [];
   let editandoId = null;
+  let excluindoId = null;
   let formularioLigado = false;
+  let exclusaoLigada = false;
 
   async function init() {
     const page = document.getElementById('page-anotacoes');
@@ -13,6 +15,7 @@ const Anotacoes = (() => {
     await carregarTodasAnotacoes();
     configurarPesquisa();
     configurarFormularioEdicao();
+    configurarExclusao();
     carregarGrifos();
     document.getElementById('tab-grifos')?.addEventListener('shown.bs.tab', carregarGrifos);
     console.log('✅ Módulo Anotações pronto.');
@@ -218,6 +221,44 @@ const Anotacoes = (() => {
       } catch (erro) {
         console.error('Erro ao editar anotação:', erro);
         Util.toast('Não consegui salvar a anotação. Confira a conexão e tente de novo.', 'danger');
+      } finally {
+        botao.disabled = false;
+      }
+    });
+  }
+
+  // ===== Excluir anotação =====
+  function abrirExclusao(anotacao) {
+    excluindoId = anotacao.ID;
+    const livro = livrosCache.find(l => l.ID === anotacao.LivroID);
+    const texto = anotacao.Trecho || anotacao['Comentário'] || anotacao.Resumo || '(sem texto)';
+    document.getElementById('excluir-anotacao-texto').textContent =
+      texto.length > 240 ? texto.slice(0, 240) + '…' : texto;
+    document.getElementById('excluir-anotacao-livro').textContent = livro
+      ? `${livro.Título || ''}${livro.Autor ? ' — ' + livro.Autor : ''}` : '';
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('modal-excluir-anotacao')).show();
+  }
+
+  function configurarExclusao() {
+    if (exclusaoLigada) return;
+    const botao = document.getElementById('btn-confirmar-excluir-anotacao');
+    if (!botao) return;
+    exclusaoLigada = true;
+
+    botao.addEventListener('click', async () => {
+      if (!excluindoId) return;
+      botao.disabled = true;
+      try {
+        await API.enviar({ acao: 'deleteNote', id: excluindoId });
+        todasAnotacoes = todasAnotacoes.filter(a => String(a.ID) !== String(excluindoId));
+        excluindoId = null;
+        DB.salvarAnotacoes(todasAnotacoes).catch(() => {});
+        bootstrap.Modal.getInstance(document.getElementById('modal-excluir-anotacao'))?.hide();
+        aplicarPesquisa();
+        Util.toast('Anotação excluída.', 'success');
+      } catch (erro) {
+        console.error('Erro ao excluir anotação:', erro);
+        Util.toast('Não consegui excluir a anotação. Confira a conexão e tente de novo.', 'danger');
       } finally {
         botao.disabled = false;
       }
@@ -430,6 +471,10 @@ const Anotacoes = (() => {
                     title="Editar anotação" aria-label="Editar anotação">
               <i class="fas fa-pen"></i>
             </button>
+            <button class="btn btn-sm btn-link p-0 text-secondary excluir-anotacao"
+                    title="Excluir anotação" aria-label="Excluir anotação">
+              <i class="fas fa-trash"></i>
+            </button>
             ${trecho ? `
             <button class="btn btn-sm btn-link p-0 text-secondary compartilhar-anotacao" 
                     title="Compartilhar como citação" 
@@ -463,6 +508,13 @@ const Anotacoes = (() => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         abrirEdicao(lista[indice]);
+      });
+    });
+
+    container.querySelectorAll('.excluir-anotacao').forEach((btn, indice) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        abrirExclusao(lista[indice]);
       });
     });
 

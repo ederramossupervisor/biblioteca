@@ -1638,6 +1638,27 @@
       </div>
     </div>
 
+    <!-- Modal: confirmar exclusão de anotação -->
+    <div class="modal fade" id="modal-excluir-anotacao" tabindex="-1" aria-labelledby="modalExcluirAnotacaoLabel" aria-hidden="true">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="modalExcluirAnotacaoLabel"><i class="fas fa-trash me-2"></i>Excluir anotação</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+          </div>
+          <div class="modal-body">
+            <p class="mb-2">Tem certeza de que quer excluir esta anotação? Não dá para desfazer.</p>
+            <blockquote class="blockquote mb-0" id="excluir-anotacao-texto" style="font-size:0.95rem;"></blockquote>
+            <small class="text-muted" id="excluir-anotacao-livro"></small>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+            <button type="button" class="btn btn-danger" id="btn-confirmar-excluir-anotacao"><i class="fas fa-trash me-1"></i>Excluir</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div id="page-desejos" class="page">
       <div class="container py-4">
         <ul class="nav nav-tabs mb-4" id="desejosTabs" role="tablist">
