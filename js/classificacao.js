@@ -33,6 +33,18 @@ const Classificacao = (() => {
     'Outro': []
   };
 
+  const ALIASES_CONTO_CRONICA = new Set([
+    'conto', 'contos', 'cronica', 'cronicas',
+    'conto e cronica', 'contos e cronicas'
+  ]);
+
+  function normalizarGenero(genero) {
+    const texto = (genero || '').toString().trim().replace(/\s+/g, ' ');
+    if (!texto) return '';
+    const chave = texto.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return ALIASES_CONTO_CRONICA.has(chave) ? 'Conto e crônica' : texto;
+  }
+
   let selGenero = null;
   let inpSubgenero = null;
   let listaSubgeneros = null;
@@ -59,7 +71,7 @@ const Classificacao = (() => {
   // elas viram uma opção extra, assim editar o livro não apaga o gênero que já existia.
   function definir(genero, subgenero) {
     if (!selGenero) return;
-    const g = (genero || '').toString().trim();
+    const g = normalizarGenero(genero);
     popularGeneros();
     if (g && !Object.prototype.hasOwnProperty.call(TAXONOMIA, g)) {
       selGenero.appendChild(opcao(g, `${g} (fora da lista)`));
@@ -81,5 +93,5 @@ const Classificacao = (() => {
     selGenero.form?.addEventListener('reset', () => setTimeout(() => definir('', ''), 0));
   }
 
-  return { iniciar, definir, TAXONOMIA };
+  return { iniciar, definir, normalizarGenero, TAXONOMIA };
 })();

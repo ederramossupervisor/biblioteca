@@ -34,12 +34,27 @@ const API = (() => {
   }
 
   // ========== MAPEAMENTOS (linha do Supabase <-> objeto no formato antigo) ==========
+  // A taxonomia oficial junta conto e crônica numa categoria só. Registros
+  // antigos/importados podem trazer só "Conto", só "Crônica" ou plural;
+  // canonicaliza na leitura, na gravação e nas contagens para a distribuição
+  // nunca separar a mesma categoria em duas fatias.
+  const _ALIASES_CONTO_CRONICA = new Set([
+    'conto', 'contos', 'cronica', 'cronicas',
+    'conto e cronica', 'contos e cronicas'
+  ]);
+  function _normalizarGenero(valor) {
+    const texto = (valor || '').toString().trim().replace(/\s+/g, ' ');
+    if (!texto) return '';
+    const chave = texto.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return _ALIASES_CONTO_CRONICA.has(chave) ? 'Conto e crônica' : texto;
+  }
+
   function mapLivroFull(r) {
     return {
       ID: r.id, Título: r.titulo || '', Subtítulo: r.subtitulo || '', Autor: r.autor || '',
       Editora: r.editora || '', Ano: r.ano || '', Edição: r.edicao || '', ISBN: r.isbn || '',
       Idioma: r.idioma || '', NacionalidadeAutor: r.nacionalidade_autor || '',
-      NúmeroPáginas: r.numero_paginas || '', Formato: r.formato || '', Gênero: r.genero || '',
+      NúmeroPáginas: r.numero_paginas || '', Formato: r.formato || '', Gênero: _normalizarGenero(r.genero),
       Subgênero: r.subgenero || '', Status: r.status || '', DataInício: r.data_inicio || '',
       DataTérmino: r.data_termino || '', Nota: r.nota ?? '', Avaliação: r.avaliacao || '',
       Favorito: !!r.favorito, Clássico: !!r.classico, Preço: r.preco ?? '',
@@ -67,7 +82,7 @@ const API = (() => {
       editora: book.editora || '', ano: book.ano || '', edicao: book.edicao || '', isbn: book.isbn || '',
       idioma: book.idioma || '', nacionalidade_autor: book.nacionalidadeAutor || '',
       numero_paginas: Number(book.numeroPaginas) || 0, formato: book.formato || 'Físico',
-      genero: book.genero || '', subgenero: book.subgenero || '', status: book.status || 'Quero ler',
+      genero: _normalizarGenero(book.genero), subgenero: book.subgenero || '', status: book.status || 'Quero ler',
       data_inicio: book.dataInicio || null, data_termino: book.dataTermino || null,
       nota: (book.nota !== undefined && book.nota !== '') ? Number(book.nota) : null,
       avaliacao: book.avaliacao || '', favorito: !!book.favorito, classico: !!book.classico,
@@ -195,7 +210,7 @@ const API = (() => {
         concluidos.push({
           id: l.id || null, ids: l.id ? [l.id] : [],
           titulo: l.titulo || '', autor: l.autor || '', editora: l.editora || '',
-          genero: l.genero || '', subgenero: (l.subgenero || '').toString().trim(),
+          genero: _normalizarGenero(l.genero), subgenero: (l.subgenero || '').toString().trim(),
           numPag: Number(l.numero_paginas) || 0,
           capa, capas: capa ? [{ titulo: l.titulo || '', capa }] : [],
           nota: (l.nota === null || l.nota === undefined || l.nota === '') ? null : Number(l.nota),
@@ -229,7 +244,7 @@ const API = (() => {
           ids: volumes.map((v) => v.id).filter(Boolean),
           titulo: (ultimo.obra || ultimo.titulo || '').toString().trim(),
           autor: ultimo.autor || '', editora: ultimo.editora || '',
-          genero: ultimo.genero || '', subgenero: (ultimo.subgenero || '').toString().trim(),
+          genero: _normalizarGenero(ultimo.genero), subgenero: (ultimo.subgenero || '').toString().trim(),
           numPag: volumes.reduce((soma, v) => soma + (Number(v.numero_paginas) || 0), 0),
           capa: ultimo.url_capa || ultimo.imagem_capa || (ordenados[0].url_capa || ordenados[0].imagem_capa || ''),
           capas: ordenados.map((v) => ({ titulo: v.titulo || '', capa: v.url_capa || v.imagem_capa || '' })),
@@ -492,7 +507,7 @@ const API = (() => {
     if (tem('nacionalidadeAutor')) row.nacionalidade_autor = book.nacionalidadeAutor || '';
     if (tem('numeroPaginas')) row.numero_paginas = Number(book.numeroPaginas) || 0;
     if (tem('formato')) row.formato = book.formato || 'Físico';
-    if (tem('genero')) row.genero = book.genero || '';
+    if (tem('genero')) row.genero = _normalizarGenero(book.genero);
     if (tem('subgenero')) row.subgenero = book.subgenero || '';
     if (tem('status')) row.status = book.status || 'Quero ler';
     if (tem('dataInicio')) row.data_inicio = book.dataInicio || null;
@@ -602,7 +617,7 @@ const API = (() => {
     if (!obra) {
       obra = await _inserirOuBuscar('obras', {
         livro_origem_id: livro.id, titulo: livro.titulo, subtitulo: livro.subtitulo,
-        autor: livro.autor, genero: livro.genero, subgenero: livro.subgenero,
+        autor: livro.autor, genero: _normalizarGenero(livro.genero), subgenero: livro.subgenero,
         nacionalidade_autor: livro.nacionalidade_autor, classico: !!livro.classico
       }, 'livro_origem_id', livro.id);
     }
@@ -656,7 +671,7 @@ const API = (() => {
 
     const obraPatch = {
       titulo: livro.titulo, subtitulo: livro.subtitulo, autor: livro.autor,
-      genero: livro.genero, subgenero: livro.subgenero,
+      genero: _normalizarGenero(livro.genero), subgenero: livro.subgenero,
       nacionalidade_autor: livro.nacionalidade_autor, classico: !!livro.classico,
       updated_at: agora
     };
@@ -1726,7 +1741,7 @@ const API = (() => {
         const livro = {
           ID: row.id, titulo: row.titulo || '', autor: row.autor || '',
           totalPag: Number(row.numero_paginas) || 0, pagLidas: Number(row.paginas_lidas) || 0,
-          genero: row.genero || '', urlCapa: row.url_capa || row.imagem_capa || ''
+          genero: _normalizarGenero(row.genero), urlCapa: row.url_capa || row.imagem_capa || ''
         };
         let velMedia = 0, tempoRest = 0, totPagLivro = 0, totMinLivro = 0;
         sessoes.forEach((s) => { if (s.livroID === livro.ID && s.tempo > 0) { totPagLivro += s.paginas; totMinLivro += s.tempo; } });
@@ -1806,7 +1821,7 @@ const API = (() => {
     }
 
     const generosCont = {};
-    livrosAno.forEach((l) => { if (l.genero) generosCont[l.genero] = (generosCont[l.genero] || 0) + 1; });
+    livrosAno.forEach((l) => { const genero = _normalizarGenero(l.genero); if (genero) generosCont[genero] = (generosCont[genero] || 0) + 1; });
 
     // Subgênero é texto livre: agrupa ignorando maiúsculas/minúsculas e espaços
     // extras ("fantasia" e "Fantasia " contam como o mesmo subgênero).
@@ -1949,7 +1964,7 @@ const API = (() => {
       .filter((l) => l.dataTermino && l.dataTermino.getFullYear() === ano)
       .sort((a, b) => a.dataTermino - b.dataTermino);
     concluidosAno.forEach((l) => {
-      const genero = (l.genero || '').toString().trim();
+      const genero = _normalizarGenero(l.genero);
       const autor = (l.autor || '').toString().trim();
       if (genero) generosCont[genero] = (generosCont[genero] || 0) + 1;
       if (autor) autoresCont[autor] = (autoresCont[autor] || 0) + 1;
@@ -2328,7 +2343,7 @@ const API = (() => {
       .filter((l) => noMes(l.dataTermino, ano, mes))
       .sort((a, b) => a.dataTermino - b.dataTermino);
     concluidosMes.forEach((l) => {
-      const genero = (l.genero || '').toString().trim();
+      const genero = _normalizarGenero(l.genero);
       const autor = (l.autor || '').toString().trim();
       if (genero) generosCont[genero] = (generosCont[genero] || 0) + 1;
       if (autor) autoresCont[autor] = (autoresCont[autor] || 0) + 1;
@@ -2806,10 +2821,10 @@ const API = (() => {
         acao: null
       });
     }
-    const generoTop = dominante(finalizadosRaw.map((l) => l.genero));
+    const generoTop = dominante(finalizadosRaw.map((l) => _normalizarGenero(l.genero)));
     if (generoTop) {
-      const generosNaBiblioteca = new Set(livros.map((l) => (l.genero || '').toString().trim()).filter(Boolean));
-      const generosLidos = new Set(finalizadosRaw.map((l) => (l.genero || '').toString().trim()).filter(Boolean));
+      const generosNaBiblioteca = new Set(livros.map((l) => _normalizarGenero(l.genero)).filter(Boolean));
+      const generosLidos = new Set(finalizadosRaw.map((l) => _normalizarGenero(l.genero)).filter(Boolean));
       const naoLidos = Array.from(generosNaBiblioteca).filter((g) => !generosLidos.has(g));
       cartoes.push({
         icone: 'fa-shapes', titulo: 'Gênero dominante',
@@ -2965,7 +2980,7 @@ const API = (() => {
     const livrosMap = {};
     livrosRaw.forEach((l) => {
       livrosMap[l.id] = {
-        genero: (l.genero || '').toString().trim() || 'Sem gênero', nota: Number(l.nota) || 0, status: l.status || '',
+        genero: _normalizarGenero(l.genero) || 'Sem gênero', nota: Number(l.nota) || 0, status: l.status || '',
         dataInicio: l.data_inicio ? parseDataLocal(l.data_inicio) : null, dataTermino: l.data_termino ? parseDataLocal(l.data_termino) : null
       };
     });
@@ -3316,7 +3331,7 @@ const API = (() => {
     const generos = new Set(), subgeneros = new Set(), idiomas = new Set(),
       nacionalidades = new Set(), autores = new Set();
     finalizadosRaw.forEach((l) => {
-      if (norm(l.genero)) generos.add(norm(l.genero));
+      if (norm(_normalizarGenero(l.genero))) generos.add(norm(_normalizarGenero(l.genero)));
       if (norm(l.subgenero)) subgeneros.add(norm(l.subgenero));
       if (norm(l.idioma)) idiomas.add(norm(l.idioma));
       if (norm(l.nacionalidade_autor)) nacionalidades.add(norm(l.nacionalidade_autor));
