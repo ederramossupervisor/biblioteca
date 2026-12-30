@@ -358,13 +358,18 @@ const Anotacoes = (() => {
       tamanhoTrecho <= 260 ? 18 :
       tamanhoTrecho <= 380 ? 16 : 14;
     document.getElementById('citacao-texto').style.fontSize = (fonteInicial / 16) + 'rem';
+    // O controle manual é o teto: a fonte efetiva só diminui abaixo dele
+    // quando a citação não cabe no formato fixo (ver ajustarCartaoAoFormato).
+    let fonteTeto = fonteInicial;
     if (rangeFonte) {
       rangeFonte.value = fonteInicial;
       rangeFonte.oninput = (e) => {
-        document.getElementById('citacao-texto').style.fontSize = (e.target.value / 16) + 'rem';
-        ajustarAlturaCartao();
+        fonteTeto = Number(e.target.value) || fonteInicial;
+        ajustarCartaoAoFormato();
       };
     }
+    let capaAlturaBase = 150;
+    let capaLarguraBase = 110;
 
     // --- CAPA DO LIVRO (entre o texto e o nome do livro/autor) ---
     const capaWrap = document.getElementById('citacao-capa-wrap');
@@ -381,15 +386,17 @@ const Anotacoes = (() => {
     if (capaWrap && capaImg) {
       capaCarregada = false;
       const tamanhoTrechoCapa = String(trecho || '').length;
-      capaImg.style.maxHeight = (tamanhoTrechoCapa > 380 ? 100 : tamanhoTrechoCapa > 260 ? 120 : 150) + 'px';
-      capaImg.style.maxWidth = (tamanhoTrechoCapa > 380 ? 80 : tamanhoTrechoCapa > 260 ? 90 : 110) + 'px';
+      capaAlturaBase = tamanhoTrechoCapa > 380 ? 100 : tamanhoTrechoCapa > 260 ? 120 : 150;
+      capaLarguraBase = tamanhoTrechoCapa > 380 ? 80 : tamanhoTrechoCapa > 260 ? 90 : 110;
+      capaImg.style.maxHeight = capaAlturaBase + 'px';
+      capaImg.style.maxWidth = capaLarguraBase + 'px';
       capaImg.removeAttribute('src');
       capaImg.alt = livro ? `Capa de ${livro}` : '';
       atualizarVisibilidadeCapa();
       if (checkCapa) {
         checkCapa.checked = true;
         checkCapa.disabled = !urlCapa;
-        checkCapa.onchange = () => { atualizarVisibilidadeCapa(); ajustarAlturaCartao(); };
+        checkCapa.onchange = () => { atualizarVisibilidadeCapa(); ajustarCartaoAoFormato(); };
       }
       if (urlCapa) {
         // Token para ignorar a resposta se outro cartão for aberto antes.
@@ -403,13 +410,13 @@ const Anotacoes = (() => {
             if (capaImg.dataset.token !== tokenCapa) return;
             capaCarregada = true;
             atualizarVisibilidadeCapa();
-            ajustarAlturaCartao();
+            ajustarCartaoAoFormato();
           };
           capaImg.onerror = () => {
             if (capaImg.dataset.token !== tokenCapa) return;
             capaCarregada = false;
             atualizarVisibilidadeCapa();
-            ajustarAlturaCartao();
+            ajustarCartaoAoFormato();
           };
           capaImg.src = src;
         };
@@ -449,26 +456,80 @@ const Anotacoes = (() => {
     });
     aplicarAlinhamento('center');
 
-    // --- ALTURA DO CARTÃO ---
-    // A proporção do formato (1:1 ou 9:16) é o mínimo: citação longa faz o
-    // cartão crescer em altura em vez de cortar texto, capa ou título/autor.
-    function ajustarAlturaCartao() {
+    // --- CARTÃO NO FORMATO FIXO ---
+    // Stories é sempre 9:16 e Feed sempre 1:1: o cartão NÃO cresce além do
+    // formato. Citação longa cabe reduzindo a fonte (a partir do teto do
+    // controle manual), os espaçamentos e, se preciso, a capa.
+    function ajustarCartaoAoFormato() {
       const largura = cartao.clientWidth;
-      const minimoFormato = formatoAtual === 'stories' ? largura * 16 / 9 : largura;
-      // Soma as alturas reais dos filhos: com o conteúdo centralizado e
-      // transbordando, scrollHeight subestima e cortaria o começo do texto.
-      const estilo = getComputedStyle(cartao);
-      let alturaConteudo = parseFloat(estilo.paddingTop) + parseFloat(estilo.paddingBottom);
-      for (const filho of cartao.children) {
-        if (getComputedStyle(filho).display === 'none') continue;
-        const estiloFilho = getComputedStyle(filho);
-        alturaConteudo += filho.offsetHeight +
-          (parseFloat(estiloFilho.marginTop) || 0) +
-          (parseFloat(estiloFilho.marginBottom) || 0);
+      if (!largura || !textoCitacao) return;
+      const alturaFormato = formatoAtual === 'stories' ? largura * 16 / 9 : largura;
+      cartao.style.height = alturaFormato + 'px';
+      cartao.style.minHeight = '0';
+
+      const logo = document.getElementById('citacao-logo');
+      const livroEl = document.getElementById('citacao-livro');
+      const autorEl = document.getElementById('citacao-autor');
+
+      function alturaConteudo() {
+        const estilo = getComputedStyle(cartao);
+        let total = parseFloat(estilo.paddingTop) + parseFloat(estilo.paddingBottom);
+        for (const filho of cartao.children) {
+          const estiloFilho = getComputedStyle(filho);
+          if (estiloFilho.display === 'none') continue;
+          total += filho.offsetHeight +
+            (filho.style.marginTop === 'auto' ? 0 : parseFloat(estiloFilho.marginTop) || 0) +
+            (parseFloat(estiloFilho.marginBottom) || 0);
+        }
+        return total;
       }
-      cartao.style.height = Math.max(minimoFormato, alturaConteudo, 350) + 'px';
+      const cabe = () => alturaConteudo() <= alturaFormato + 1;
+
+      function aplicar(fonte, compacto, fatorCapa) {
+        cartao.style.padding = compacto ? '1.5rem' : '2rem';
+        textoCitacao.style.fontSize = (fonte / 16) + 'rem';
+        textoCitacao.style.lineHeight = fonte >= 16 ? '1.6' : fonte >= 13 ? '1.5' : '1.42';
+        textoCitacao.style.marginBottom = compacto ? '1rem' : '1.5rem';
+        if (capaWrap) capaWrap.style.marginBottom = compacto ? '0.75rem' : '1.25rem';
+        if (capaImg) {
+          capaImg.style.maxHeight = Math.round(capaAlturaBase * fatorCapa) + 'px';
+          capaImg.style.maxWidth = Math.round(capaLarguraBase * fatorCapa) + 'px';
+        }
+        if (logo) logo.style.marginTop = compacto ? '1rem' : '2rem';
+        if (livroEl) livroEl.style.fontSize = compacto ? '0.95rem' : '';
+        if (autorEl) autorEl.style.fontSize = compacto ? '0.85rem' : '0.9rem';
+      }
+
+      // 1) Como antes: fonte do controle, espaçamentos cheios.
+      aplicar(fonteTeto, false, 1);
+      if (cabe()) return;
+      // 2) Espaçamentos compactos, ainda na fonte do controle.
+      aplicar(fonteTeto, true, 1);
+      if (cabe()) return;
+      // 3) Reduz a fonte abaixo do teto (e a capa junto, se apertar).
+      for (let fonte = fonteTeto - 0.5; fonte >= 10; fonte -= 0.5) {
+        aplicar(fonte, true, fonte >= 14 ? 1 : fonte >= 12 ? 0.8 : 0.65);
+        if (cabe()) return;
+      }
+      // 4) Citação muito longa: capa mínima e fonte menor, sem cortar nada.
+      for (let fonte = Math.min(fonteTeto, 11); fonte >= 8.5; fonte -= 0.5) {
+        aplicar(fonte, true, 0.5);
+        cartao.style.padding = '1rem';
+        textoCitacao.style.lineHeight = '1.35';
+        if (cabe()) return;
+      }
     }
-    if (textoCitacao) textoCitacao.oninput = ajustarAlturaCartao;
+    if (textoCitacao) textoCitacao.oninput = ajustarCartaoAoFormato;
+    // Rotação/redimensionamento muda a largura: refaz a proporção fixa.
+    modalElement._ajustarCartaoCitacao = ajustarCartaoAoFormato;
+    if (!modalElement.dataset.resizeCitacao) {
+      modalElement.dataset.resizeCitacao = '1';
+      window.addEventListener('resize', () => {
+        if (modalElement.classList.contains('show') && modalElement._ajustarCartaoCitacao) {
+          modalElement._ajustarCartaoCitacao();
+        }
+      });
+    }
 
     // --- FORMATO (FEED / STORIES) ---
     function definirFormato(formato) {
@@ -485,7 +546,7 @@ const Anotacoes = (() => {
         btnFeed.classList.add('active');
         btnStories.classList.remove('active');
       }
-      ajustarAlturaCartao();
+      ajustarCartaoAoFormato();
     }
 
     const btnFeed = document.querySelector('#modal-compartilhar-citacao [data-format="feed"]');
@@ -510,7 +571,7 @@ const Anotacoes = (() => {
               new Promise(resolve => setTimeout(resolve, 3000))
             ]);
           }
-          ajustarAlturaCartao();
+          ajustarCartaoAoFormato();
           const canvas = await html2canvas(cartao, {
             backgroundColor: null,
             scale: 2,
@@ -542,7 +603,7 @@ const Anotacoes = (() => {
     modal.show();
 
     modalElement.addEventListener('shown.bs.modal', () => {
-      ajustarAlturaCartao();
+      ajustarCartaoAoFormato();
       document.getElementById('btn-baixar-citacao')?.focus();
     }, { once: true });
   }

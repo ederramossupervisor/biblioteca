@@ -137,8 +137,8 @@
   transition: width 0.3s, height 0.3s;
 }
 
-/* Citação longa faz o cartão crescer em altura em vez de cortar o texto,
-   a capa ou o nome do livro/autor (a proporção do formato é o mínimo). */
+/* O cartão fica na proporção fixa do formato (1:1 ou 9:16); citação longa
+   cabe reduzindo fonte/espaçamentos/capa, sem esticar nem cortar. */
 #cartao-citacao > * {
   flex-shrink: 0;
 }
