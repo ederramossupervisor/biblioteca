@@ -2288,11 +2288,16 @@
               </div>
               <div class="mb-2">
                 <label class="form-label small">Alinhamento</label>
-                <div class="btn-group w-100">
-                  <button class="btn btn-sm btn-outline-secondary active" data-align="center">Centro</button>
-                  <button class="btn btn-sm btn-outline-secondary" data-align="left">Esquerda</button>
-                  <button class="btn btn-sm btn-outline-secondary" data-align="right">Direita</button>
+                <div class="btn-group w-100 flex-wrap">
+                  <button class="btn btn-sm btn-outline-secondary active" data-align="center" style="flex: 1 1 45%;">Centro</button>
+                  <button class="btn btn-sm btn-outline-secondary" data-align="left" style="flex: 1 1 45%;">Esquerda</button>
+                  <button class="btn btn-sm btn-outline-secondary" data-align="right" style="flex: 1 1 45%;">Direita</button>
+                  <button class="btn btn-sm btn-outline-secondary" data-align="justify" style="flex: 1 1 45%;">Justificado</button>
                 </div>
+              </div>
+              <div class="form-check form-switch mb-2">
+                <input class="form-check-input" type="checkbox" id="check-capa-citacao" checked>
+                <label class="form-check-label small" for="check-capa-citacao">Mostrar capa do livro</label>
               </div>
   
               <h6 class="mt-3">📐 Formato</h6>
@@ -2306,6 +2311,9 @@
             <div class="col-md-8">
               <div id="cartao-citacao" style="padding: 2rem; background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); color: #fff; min-height: 350px; display: flex; flex-direction: column; justify-content: center; text-align: center; font-family: 'Georgia', serif; transition: background 0.3s, color 0.3s; position: relative; overflow: hidden;">
                 <div id="citacao-texto" contenteditable="true" style="font-size: 1.3rem; font-style: italic; margin-bottom: 1.5rem; line-height: 1.6; outline: none; z-index: 2; position: relative;"></div>
+                <div id="citacao-capa-wrap" style="display: none; justify-content: center; margin-bottom: 1.25rem; z-index: 2; position: relative;">
+                  <img id="citacao-capa" alt="" style="max-width: 110px; max-height: 150px; width: auto; height: auto; object-fit: contain; border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,0.45);">
+                </div>
                 <div style="margin-top: auto; z-index: 2; position: relative;">
                   <p id="citacao-livro" contenteditable="true" style="font-weight: bold; margin-bottom: 0.25rem; outline: none;"></p>
                   <p id="citacao-autor" contenteditable="true" style="opacity: 0.7; font-size: 0.9rem; outline: none;"></p>

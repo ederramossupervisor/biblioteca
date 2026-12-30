@@ -137,6 +137,12 @@
   transition: width 0.3s, height 0.3s;
 }
 
+/* Citação longa faz o cartão crescer em altura em vez de cortar o texto,
+   a capa ou o nome do livro/autor (a proporção do formato é o mínimo). */
+#cartao-citacao > * {
+  flex-shrink: 0;
+}
+
 #img-fundo-capa {
   object-fit: cover;
 }
@@ -161,11 +167,6 @@
   }
 }
 
-@media (min-width: 576px) and (max-width: 991px) {
-  #cartao-citacao {
-    max-height: 55vh;
-  }
-}
 
 /* ========== BARRA DE PESQUISA ========== */
 #page-anotacoes .search-wrapper {

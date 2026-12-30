@@ -1194,6 +1194,19 @@ const Leitor = (() => {
   }
 
   function abrirCartaoCitacao(texto) {
+    const livro = currentBookInfo.bookData || {};
+    const urlCapa = livro.URLCapa || livro.ImagemCapa || livro.url_capa || livro.imagem_capa || '';
+    // Mesmo caminho da página de Anotações: configura os controles do modal
+    // (alinhamento, capa, formato, download) antes de abrir.
+    if (typeof Anotacoes !== 'undefined' && Anotacoes.abrirModalCompartilhamento) {
+      Anotacoes.abrirModalCompartilhamento(
+        texto,
+        currentBookInfo.title || '',
+        currentBookInfo.author || '',
+        urlCapa
+      );
+      return;
+    }
     const campoTexto = document.getElementById('citacao-texto');
     const campoLivro = document.getElementById('citacao-livro');
     const campoAutor = document.getElementById('citacao-autor');

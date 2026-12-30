@@ -268,7 +268,7 @@ const Anotacoes = (() => {
   function abrirModalCompartilhamento(trecho, livro, autor, urlCapa) {
     const modalElement = document.getElementById('modal-compartilhar-citacao');
     const existingModal = bootstrap.Modal.getInstance(modalElement);
-    if (existingModal) {
+    if (existingModal && modalElement.classList.contains('show')) {
       existingModal.hide();
       modalElement.addEventListener('hidden.bs.modal', () => {
         configurarEAbrirModal(trecho, livro, autor, urlCapa);
@@ -286,6 +286,7 @@ const Anotacoes = (() => {
     document.getElementById('citacao-autor').textContent = autor;
 
     const cartao = document.getElementById('cartao-citacao');
+    let formatoAtual = 'feed';
 
     // --- CORES DE FUNDO ---
     const containerCores = document.getElementById('cores-predefinidas');
@@ -349,30 +350,129 @@ const Anotacoes = (() => {
     }
 
     // --- TAMANHO DA FONTE ---
+    // Citação longa começa com fonte (e capa) menores para caber no cartão;
+    // o controle deslizante continua livre para ajustar depois.
     const rangeFonte = document.getElementById('range-tamanho-fonte');
+    const tamanhoTrecho = String(trecho || '').length;
+    const fonteInicial = tamanhoTrecho <= 160 ? 20 :
+      tamanhoTrecho <= 260 ? 18 :
+      tamanhoTrecho <= 380 ? 16 : 14;
+    document.getElementById('citacao-texto').style.fontSize = (fonteInicial / 16) + 'rem';
     if (rangeFonte) {
+      rangeFonte.value = fonteInicial;
       rangeFonte.oninput = (e) => {
         document.getElementById('citacao-texto').style.fontSize = (e.target.value / 16) + 'rem';
+        ajustarAlturaCartao();
       };
+    }
+
+    // --- CAPA DO LIVRO (entre o texto e o nome do livro/autor) ---
+    const capaWrap = document.getElementById('citacao-capa-wrap');
+    const capaImg = document.getElementById('citacao-capa');
+    const checkCapa = document.getElementById('check-capa-citacao');
+    let capaCarregada = false;
+
+    function atualizarVisibilidadeCapa() {
+      if (!capaWrap) return;
+      const mostrar = capaCarregada && (!checkCapa || checkCapa.checked);
+      capaWrap.style.display = mostrar ? 'flex' : 'none';
+    }
+
+    if (capaWrap && capaImg) {
+      capaCarregada = false;
+      const tamanhoTrechoCapa = String(trecho || '').length;
+      capaImg.style.maxHeight = (tamanhoTrechoCapa > 380 ? 100 : tamanhoTrechoCapa > 260 ? 120 : 150) + 'px';
+      capaImg.style.maxWidth = (tamanhoTrechoCapa > 380 ? 80 : tamanhoTrechoCapa > 260 ? 90 : 110) + 'px';
+      capaImg.removeAttribute('src');
+      capaImg.alt = livro ? `Capa de ${livro}` : '';
+      atualizarVisibilidadeCapa();
+      if (checkCapa) {
+        checkCapa.checked = true;
+        checkCapa.disabled = !urlCapa;
+        checkCapa.onchange = () => { atualizarVisibilidadeCapa(); ajustarAlturaCartao(); };
+      }
+      if (urlCapa) {
+        // Token para ignorar a resposta se outro cartão for aberto antes.
+        const tokenCapa = String(Date.now()) + Math.random();
+        capaImg.dataset.token = tokenCapa;
+        const mostrarCapa = (src, crossOrigin) => {
+          if (capaImg.dataset.token !== tokenCapa) return;
+          if (crossOrigin) capaImg.crossOrigin = 'anonymous';
+          else capaImg.removeAttribute('crossorigin');
+          capaImg.onload = () => {
+            if (capaImg.dataset.token !== tokenCapa) return;
+            capaCarregada = true;
+            atualizarVisibilidadeCapa();
+            ajustarAlturaCartao();
+          };
+          capaImg.onerror = () => {
+            if (capaImg.dataset.token !== tokenCapa) return;
+            capaCarregada = false;
+            atualizarVisibilidadeCapa();
+            ajustarAlturaCartao();
+          };
+          capaImg.src = src;
+        };
+        if (/^(data:|blob:)/i.test(urlCapa) || urlCapa.startsWith(window.location.origin)) {
+          mostrarCapa(urlCapa, false);
+        } else {
+          // Via proxy (dataUrl) para a capa entrar na imagem exportada sem
+          // contaminar o canvas; se o proxy falhar, tenta direto com CORS
+          // e, sem CORS, a capa simplesmente não aparece.
+          API.enviar({ acao: 'proxyImage', url: urlCapa })
+            .then(resp => {
+              if (resp && resp.dataUrl) mostrarCapa(resp.dataUrl, false);
+              else mostrarCapa(urlCapa, true);
+            })
+            .catch(() => mostrarCapa(urlCapa, true));
+        }
+      }
     }
 
     // --- ALINHAMENTO ---
     const botoesAlign = document.querySelectorAll('#modal-compartilhar-citacao [data-align]');
-    botoesAlign.forEach(btn => {
-      btn.addEventListener('click', function() {
-        botoesAlign.forEach(b => b.classList.remove('active'));
-        this.classList.add('active');
-        cartao.style.textAlign = this.dataset.align;
-      });
-    });
-    const btnCentro = document.querySelector('#modal-compartilhar-citacao [data-align="center"]');
-    if (btnCentro) {
-      btnCentro.classList.add('active');
-      cartao.style.textAlign = 'center';
+    const textoCitacao = document.getElementById('citacao-texto');
+    function aplicarAlinhamento(alinhamento) {
+      botoesAlign.forEach(b => b.classList.toggle('active', b.dataset.align === alinhamento));
+      if (textoCitacao) textoCitacao.style.textAlign = alinhamento;
+      // No justificado, título/autor e capa ficam centralizados; nos demais,
+      // acompanham o alinhamento escolhido, como já era.
+      cartao.style.textAlign = alinhamento === 'justify' ? 'center' : alinhamento;
+      if (capaWrap) {
+        capaWrap.style.justifyContent =
+          alinhamento === 'left' ? 'flex-start' :
+          alinhamento === 'right' ? 'flex-end' : 'center';
+      }
     }
+    botoesAlign.forEach(btn => {
+      btn.onclick = () => aplicarAlinhamento(btn.dataset.align);
+    });
+    aplicarAlinhamento('center');
+
+    // --- ALTURA DO CARTÃO ---
+    // A proporção do formato (1:1 ou 9:16) é o mínimo: citação longa faz o
+    // cartão crescer em altura em vez de cortar texto, capa ou título/autor.
+    function ajustarAlturaCartao() {
+      const largura = cartao.clientWidth;
+      const minimoFormato = formatoAtual === 'stories' ? largura * 16 / 9 : largura;
+      // Soma as alturas reais dos filhos: com o conteúdo centralizado e
+      // transbordando, scrollHeight subestima e cortaria o começo do texto.
+      const estilo = getComputedStyle(cartao);
+      let alturaConteudo = parseFloat(estilo.paddingTop) + parseFloat(estilo.paddingBottom);
+      for (const filho of cartao.children) {
+        if (getComputedStyle(filho).display === 'none') continue;
+        const estiloFilho = getComputedStyle(filho);
+        alturaConteudo += filho.offsetHeight +
+          (parseFloat(estiloFilho.marginTop) || 0) +
+          (parseFloat(estiloFilho.marginBottom) || 0);
+      }
+      cartao.style.height = Math.max(minimoFormato, alturaConteudo, 350) + 'px';
+    }
+    if (textoCitacao) textoCitacao.oninput = ajustarAlturaCartao;
 
     // --- FORMATO (FEED / STORIES) ---
     function definirFormato(formato) {
+      formatoAtual = formato;
       const btnFeed = document.querySelector('#modal-compartilhar-citacao [data-format="feed"]');
       const btnStories = document.querySelector('#modal-compartilhar-citacao [data-format="stories"]');
       cartao.classList.remove('format-feed', 'format-stories');
@@ -385,6 +485,7 @@ const Anotacoes = (() => {
         btnFeed.classList.add('active');
         btnStories.classList.remove('active');
       }
+      ajustarAlturaCartao();
     }
 
     const btnFeed = document.querySelector('#modal-compartilhar-citacao [data-format="feed"]');
@@ -402,6 +503,14 @@ const Anotacoes = (() => {
         btnDownload.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Gerando...';
 
         try {
+          // Garante a capa já carregada antes de desenhar o cartão.
+          if (capaImg && capaWrap && capaWrap.style.display !== 'none' && capaImg.src && !capaImg.complete) {
+            await Promise.race([
+              capaImg.decode ? capaImg.decode().catch(() => {}) : Promise.resolve(),
+              new Promise(resolve => setTimeout(resolve, 3000))
+            ]);
+          }
+          ajustarAlturaCartao();
           const canvas = await html2canvas(cartao, {
             backgroundColor: null,
             scale: 2,
@@ -433,6 +542,7 @@ const Anotacoes = (() => {
     modal.show();
 
     modalElement.addEventListener('shown.bs.modal', () => {
+      ajustarAlturaCartao();
       document.getElementById('btn-baixar-citacao')?.focus();
     }, { once: true });
   }
@@ -544,7 +654,7 @@ const Anotacoes = (() => {
     });
   }
 
-  return { init, destacarAnotacao };
+  return { init, destacarAnotacao, abrirModalCompartilhamento };
 })();
 
 if (document.readyState === 'loading') {
