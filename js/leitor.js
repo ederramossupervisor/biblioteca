@@ -16,6 +16,13 @@ const Leitor = (() => {
   let animFrameId = null;
   let horaInicioSessao = null;
   let paginaInicialCronometro = 1;
+  // Tela bloqueada (js/cronometro-bloqueio.js) + rascunho próprio, para a
+  // sessão do leitor também não inflar o tempo se a página morrer bloqueada.
+  let sessaoCronometroId = null;
+  let ultimoSinalVida = null;
+  let paginaRestaurada = null;
+  let rascunhoLeitorRestaurado = false;
+  const CHAVE_RASCUNHO_LEITOR = 'calixteca_leitor_sessao_rascunho';
 
   // Variáveis de Controle
   let timeoutSincronizacao = null;
@@ -622,6 +629,7 @@ const Leitor = (() => {
     }
 
     configurarEventos();
+    restaurarRascunhoLeitorSeExistir();
     criarUIBusca();
     criarUIZoom();
     sincronizarControlesComConfig();
@@ -779,9 +787,9 @@ const Leitor = (() => {
       };
     }
 
-    document.getElementById('btn-leitor-iniciar')?.addEventListener('click', (e) => { e.preventDefault(); iniciarCronometro(); });
+    document.getElementById('btn-leitor-iniciar')?.addEventListener('click', (e) => { e.preventDefault(); iniciarCronometro({ pedirPermissao: true }); });
     document.getElementById('btn-leitor-pausar')?.addEventListener('click', (e) => { e.preventDefault(); pausarCronometro(); });
-    document.getElementById('btn-leitor-retomar')?.addEventListener('click', (e) => { e.preventDefault(); retomarCronometro(); });
+    document.getElementById('btn-leitor-retomar')?.addEventListener('click', (e) => { e.preventDefault(); retomarCronometro({ pedirPermissao: true }); });
     document.getElementById('btn-leitor-finalizar')?.addEventListener('click', (e) => { e.preventDefault(); finalizarSessao(); });
 
     document.getElementById('btn-fullscreen-leitor')?.addEventListener('click', (e) => {
@@ -1523,14 +1531,188 @@ const Leitor = (() => {
     animFrameId = requestAnimationFrame(atualizarDisplayCronometro);
   }
 
-  function iniciarCronometro() {
-    if (cronometroAtivo) return;
-    atualizarCacheEls();
-    inicioCronometro = Date.now();
-    cronometroAtivo = true;
+  function novoIdSessaoCronometro() {
+    return 'leitor-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  }
 
-    horaInicioSessao = new Date().toTimeString().slice(0, 5);
-    paginaInicialCronometro = parseInt(els.paginaAtual?.textContent || '1') || 1;
+  function infoCronometro() {
+    const dados = currentBookInfo.bookData || {};
+    return {
+      titulo: currentBookInfo.title || dados.Título || 'Leitura',
+      autor: currentBookInfo.author || dados.Autor || 'calixteca',
+      capa: dados.URLCapa || dados.ImagemCapa || '',
+      sessaoId: sessaoCronometroId
+    };
+  }
+
+  function paginaAtualNumero() {
+    atualizarCacheEls();
+    return parseInt(els.paginaAtual?.textContent || '1') || 1;
+  }
+
+  // Rascunho da sessão do leitor: sem ele, se o Android matar a página com
+  // a tela bloqueada, o tempo da sessão se perderia ou inflaria. Guarda o
+  // mínimo para restaurar o cronômetro pausado (livro/página/hora) e para
+  // reconciliar toques na notificação e o último sinal de vida.
+  function salvarRascunhoLeitor() {
+    if (!cronometroAtivo && tempoAcumulado === 0) {
+      limparRascunhoLeitor();
+      return;
+    }
+    try {
+      Util.lsSet(CHAVE_RASCUNHO_LEITOR, JSON.stringify({
+        tempoAcumulado,
+        cronometroAtivo,
+        inicioCronometro,
+        sessaoId: sessaoCronometroId,
+        ultimoSinalVida,
+        horaInicioSessao,
+        paginaInicialCronometro,
+        paginaAtual: paginaRestaurada || paginaAtualNumero(),
+        titulo: infoCronometro().titulo,
+        autor: infoCronometro().autor,
+        capa: infoCronometro().capa,
+        salvoEm: Date.now()
+      }));
+    } catch (e) { /* ignora */ }
+  }
+
+  function limparRascunhoLeitor() {
+    try { Util.lsRemove(CHAVE_RASCUNHO_LEITOR); } catch (e) { /* ignora */ }
+  }
+
+  function lerRascunhoLeitor() {
+    try {
+      const bruto = Util.lsGet(CHAVE_RASCUNHO_LEITOR);
+      return bruto ? JSON.parse(bruto) : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function restaurarRascunhoLeitorSeExistir() {
+    if (rascunhoLeitorRestaurado) return;
+    rascunhoLeitorRestaurado = true;
+    if (cronometroAtivo || tempoAcumulado > 0) return;
+    const rascunho = lerRascunhoLeitor();
+    if (!rascunho) return;
+
+    let calculo = {
+      tempoAcumulado: (rascunho.tempoAcumulado || 0) +
+        (rascunho.cronometroAtivo && rascunho.inicioCronometro
+          ? Math.max(0, (rascunho.salvoEm || Date.now()) - rascunho.inicioCronometro)
+          : 0),
+      congeladoEm: rascunho.salvoEm || Date.now(),
+      motivo: 'rascunho',
+      idsAplicados: []
+    };
+    if (typeof CronometroBloqueio !== 'undefined') {
+      const eventos = (await CronometroBloqueio.lerEventos())
+        .filter(e => e.dono === 'leitor');
+      calculo = CronometroBloqueio.calcularRestauracao(rascunho, eventos, Date.now());
+      await CronometroBloqueio.apagarEventos(calculo.idsAplicados);
+    }
+    if (calculo.tempoAcumulado <= 0) {
+      limparRascunhoLeitor();
+      return;
+    }
+
+    tempoAcumulado = calculo.tempoAcumulado;
+    cronometroAtivo = false;
+    inicioCronometro = null;
+    sessaoCronometroId = rascunho.sessaoId || null;
+    ultimoSinalVida = calculo.congeladoEm;
+    horaInicioSessao = rascunho.horaInicioSessao || null;
+    paginaInicialCronometro = rascunho.paginaInicialCronometro || 1;
+    paginaRestaurada = rascunho.paginaAtual || null;
+    if (!currentBookInfo.title && rascunho.titulo) {
+      currentBookInfo.title = rascunho.titulo;
+      currentBookInfo.author = rascunho.autor || '';
+    }
+
+    atualizarCacheEls();
+    const totalSeg = Math.floor(tempoAcumulado / 1000);
+    if (els.cronometro) {
+      els.cronometro.textContent = `${Math.floor(totalSeg / 60).toString().padStart(2, '0')}:${(totalSeg % 60).toString().padStart(2, '0')}`;
+    }
+    els.btnIniciar?.classList.add('d-none');
+    els.btnPausar?.classList.add('d-none');
+    els.btnRetomar?.classList.remove('d-none');
+    els.btnFinalizar?.classList.remove('d-none');
+
+    if (typeof CronometroBloqueio !== 'undefined') {
+      CronometroBloqueio.assumirPausado('leitor', infoCronometro());
+    }
+    salvarRascunhoLeitor();
+
+    const mins = Math.floor(totalSeg / 60);
+    if (typeof Util !== 'undefined' && Util.toast) {
+      if (calculo.motivo === 'sinal-antigo' || calculo.motivo === 'retomada-sem-sinal') {
+        const hora = new Date(calculo.congeladoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+        Util.toast(`Sessão do leitor recuperada, mas o app foi encerrado com a tela bloqueada: congelei o tempo no último sinal de vida (${hora}, ${mins} min). Confira no formulário ao finalizar.`, 'warning');
+      } else if (calculo.motivo === 'pausa-notificacao') {
+        const hora = new Date(calculo.congeladoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+        Util.toast(`Sessão do leitor recuperada já pausada às ${hora} pela tela bloqueada (${mins} min contabilizados).`, 'info');
+      } else {
+        Util.toast(`Sessão do leitor recuperada (${mins} min já contabilizados). Toque em Retomar para continuar ou em Finalizar para registrar.`, 'info');
+      }
+    }
+  }
+
+  function registrarCronometroBloqueio() {
+    if (typeof CronometroBloqueio === 'undefined') return;
+    CronometroBloqueio.registrar('leitor', {
+      estado: () => ({
+        rodando: cronometroAtivo,
+        temSessao: cronometroAtivo || tempoAcumulado > 0 || !!sessaoCronometroId,
+        finalizado: false,
+        sessaoId: sessaoCronometroId
+      }),
+      info: infoCronometro,
+      pausarEm: (quando, origem) => pausarCronometroEm(quando, origem),
+      retomarEm: (quando, origem) => retomarCronometroEm(quando, origem),
+      finalizar: () => finalizarSessao(),
+      aplicarEvento: (evento) => {
+        if (sessaoCronometroId && evento.sessaoId && evento.sessaoId !== sessaoCronometroId) return true;
+        if (!cronometroAtivo && tempoAcumulado === 0 && !sessaoCronometroId) {
+          // Rascunho ainda não restaurado aplica o evento na restauração;
+          // sem rascunho, é evento velho e pode descartar.
+          return !lerRascunhoLeitor();
+        }
+        if (evento.tipo === 'pausar') {
+          if (cronometroAtivo) pausarCronometroEm(evento.quando, 'notificacao');
+          return true;
+        }
+        if (evento.tipo === 'retomar') {
+          if (!cronometroAtivo) retomarCronometroEm(evento.quando, 'notificacao');
+          return true;
+        }
+        return true;
+      },
+      aoSinalDeVida: (quando) => {
+        ultimoSinalVida = quando;
+        salvarRascunhoLeitor();
+      },
+      aoEsconder: () => salvarRascunhoLeitor()
+    });
+  }
+  registrarCronometroBloqueio();
+
+  function iniciarCronometro(opcoes = {}) {
+    if (cronometroAtivo) return false;
+    atualizarCacheEls();
+    const quando = opcoes.quando || Date.now();
+    if (tempoAcumulado === 0) {
+      horaInicioSessao = new Date(quando).toTimeString().slice(0, 5);
+      paginaInicialCronometro = paginaAtualNumero();
+      sessaoCronometroId = novoIdSessaoCronometro();
+      paginaRestaurada = null;
+    } else if (!sessaoCronometroId) {
+      sessaoCronometroId = novoIdSessaoCronometro();
+    }
+    ultimoSinalVida = quando;
+    inicioCronometro = quando;
+    cronometroAtivo = true;
 
     els.btnIniciar?.classList.add('d-none');
     els.btnPausar?.classList.remove('d-none');
@@ -1538,40 +1720,72 @@ const Leitor = (() => {
     els.btnFinalizar?.classList.remove('d-none');
 
     atualizarDisplayCronometro();
-    iniciarAudioFantasma();
+    if (typeof CronometroBloqueio !== 'undefined') {
+      CronometroBloqueio.reivindicar('leitor', infoCronometro(), opcoes);
+    }
+    salvarRascunhoLeitor();
+    return true;
   }
 
-  function pausarCronometro() {
-    if (!cronometroAtivo) return;
+  function pausarCronometroEm(quando, origem) {
+    if (!cronometroAtivo) return false;
     atualizarCacheEls();
     cronometroAtivo = false;
     if (animFrameId) cancelAnimationFrame(animFrameId);
-    tempoAcumulado += Date.now() - inicioCronometro;
+    tempoAcumulado += Math.max(0, quando - inicioCronometro);
     inicioCronometro = null;
+    ultimoSinalVida = quando;
 
+    const totalSeg = Math.floor(tempoAcumulado / 1000);
+    if (els.cronometro) {
+      els.cronometro.textContent = `${Math.floor(totalSeg / 60).toString().padStart(2, '0')}:${(totalSeg % 60).toString().padStart(2, '0')}`;
+    }
     els.btnPausar?.classList.add('d-none');
     els.btnRetomar?.classList.remove('d-none');
-    pararAudioFantasma();
+    if (typeof CronometroBloqueio !== 'undefined') {
+      CronometroBloqueio.atualizarEstado('leitor', infoCronometro(), { rodando: false });
+    }
+    salvarRascunhoLeitor();
+    return true;
   }
 
-  function retomarCronometro() {
-    if (cronometroAtivo) return;
+  function pausarCronometro() {
+    return pausarCronometroEm(Date.now(), 'tela');
+  }
+
+  function retomarCronometroEm(quando, origem, opcoes = {}) {
+    if (cronometroAtivo) return false;
     atualizarCacheEls();
-    inicioCronometro = Date.now();
+    if (!sessaoCronometroId) sessaoCronometroId = novoIdSessaoCronometro();
+    if (!horaInicioSessao) {
+      horaInicioSessao = new Date(quando - tempoAcumulado).toTimeString().slice(0, 5);
+    }
+    ultimoSinalVida = quando;
+    inicioCronometro = quando;
     cronometroAtivo = true;
 
+    els.btnIniciar?.classList.add('d-none');
     els.btnRetomar?.classList.add('d-none');
     els.btnPausar?.classList.remove('d-none');
+    els.btnFinalizar?.classList.remove('d-none');
     atualizarDisplayCronometro();
-    iniciarAudioFantasma();
+    if (typeof CronometroBloqueio !== 'undefined') {
+      CronometroBloqueio.reivindicar('leitor', infoCronometro(), opcoes);
+    }
+    salvarRascunhoLeitor();
+    return true;
   }
 
-  function finalizarSessao() {
+  function retomarCronometro(opcoes = {}) {
+    return retomarCronometroEm(Date.now(), 'tela', opcoes);
+  }
+
+  function finalizarSessao(quando = Date.now()) {
     atualizarCacheEls();
     if (cronometroAtivo) {
       cronometroAtivo = false;
       if (animFrameId) cancelAnimationFrame(animFrameId);
-      tempoAcumulado += Date.now() - inicioCronometro;
+      tempoAcumulado += Math.max(0, quando - inicioCronometro);
       inicioCronometro = null;
     }
 
@@ -1579,14 +1793,20 @@ const Leitor = (() => {
     els.btnPausar?.classList.add('d-none');
     els.btnRetomar?.classList.add('d-none');
     els.btnFinalizar?.classList.add('d-none');
-    pararAudioFantasma();
+    if (typeof CronometroBloqueio !== 'undefined') {
+      CronometroBloqueio.liberar('leitor', { limparEventosDaSessao: sessaoCronometroId });
+    }
 
-    const agora = new Date();
+    const agora = new Date(quando);
     const horaFimSessao = agora.toTimeString().slice(0, 5);
     const minutosLidos = tempoAcumulado > 0 ? Math.max(1, Math.round(tempoAcumulado / 60000)) : 0;
-    const paginaAtual = parseInt(els.paginaAtual?.textContent || '1') || 1;
+    const paginaAtual = paginaRestaurada || paginaAtualNumero();
 
     tempoAcumulado = 0;
+    sessaoCronometroId = null;
+    ultimoSinalVida = null;
+    paginaRestaurada = null;
+    limparRascunhoLeitor();
     if (els.cronometro) els.cronometro.textContent = '00:00';
 
     if (minutosLidos === 0) {
@@ -1641,19 +1861,9 @@ const Leitor = (() => {
     }
   }
 
-  // ========== AUXILIARES ==========
-  function iniciarAudioFantasma() {
-    const audio = document.getElementById('audio-fantasma');
-    if (audio) { audio.loop = true; audio.play().catch(() => {}); }
-  }
-
-  function pararAudioFantasma() {
-    const audio = document.getElementById('audio-fantasma');
-    if (audio) audio.pause();
-  }
-
   function atualizarProgresso(location) {
     if (!book) return;
+    paginaRestaurada = null; // livro aberto de novo: vale a página real
     atualizarCacheEls();
     const porcento = Math.round((location.start.percentage || 0) * 100);
     if (els.progressoTexto) els.progressoTexto.textContent = `${porcento}%`;

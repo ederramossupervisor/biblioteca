@@ -40,6 +40,14 @@ const Leitura = (() => {
   let inicioCronometro = null; // timestamp (ms) de quando iniciou/retomou
   let tempoAcumulado = 0;      // ms acumulados antes da última pausa
   let animFrameId = null;
+  // Tela bloqueada (js/cronometro-bloqueio.js): identidade da sessão do
+  // cronômetro, último sinal de vida persistido e se já foi finalizado.
+  let sessaoCronometroId = null;
+  let ultimoSinalVida = null;
+  let cronometroFinalizado = false;
+  // Depois de um congelamento por sinal antigo, editar as horas manualmente
+  // passa a valer como ajuste do tempo (limpa o tempo ativo do cronômetro).
+  let ajusteManualDeTempo = false;
   let recognition = null;
   let targetInput = null;
   let estavaRodandoAntesBusca = false; // pra saber se retoma o cronômetro ao fechar a busca de palavra
@@ -401,10 +409,23 @@ const Leitura = (() => {
     form.addEventListener('submit', salvarSessao);
     document.getElementById('clear-session-btn')?.addEventListener('click', limparFormulario);
 
-    btnIniciar.addEventListener('click', iniciarCronometro);
-    btnPausar.addEventListener('click', pausarCronometro);
-    btnRetomar.addEventListener('click', retomarCronometro);
-    btnFinalizar.addEventListener('click', finalizarCronometro);
+    btnIniciar.addEventListener('click', () => iniciarCronometro({ pedirPermissao: true }));
+    btnPausar.addEventListener('click', () => pausarCronometro());
+    btnRetomar.addEventListener('click', () => retomarCronometro({ pedirPermissao: true }));
+    btnFinalizar.addEventListener('click', () => finalizarCronometro());
+
+    // Ajuste manual depois de congelamento por sinal antigo (ver
+    // restaurarRascunhoSeExistir): editar hora início/fim limpa o tempo
+    // ativo herdado do cronômetro e a duração passa a vir das horas.
+    [horaInicio, horaFim].forEach(campo => {
+      if (campo.dataset.ajusteTempoLigado) return;
+      campo.dataset.ajusteTempoLigado = 'true';
+      campo.addEventListener('change', () => {
+        if (!ajusteManualDeTempo || cronometroAtivo) return;
+        if (tempoAtivoInput) tempoAtivoInput.value = '';
+        calcularTempo();
+      });
+    });
 
     // --- Busca de palavra durante a leitura ---
     async function buscarPalavraDicionario() {
@@ -501,25 +522,15 @@ const Leitura = (() => {
     document.getElementById('btn-local-gps')?.addEventListener('click', usarLocalizacaoAtual);
     sugerirLocalPorGPS();
 
-    // Configurar Media Session para controles na tela de bloqueio
-    configurarMediaSession();
+    // Controles de tela bloqueada (Media Session, notificação com botões,
+    // sinal de vida) ficam em js/cronometro-bloqueio.js; este cronômetro só
+    // se registra como um dos donos possíveis (ver registrarCronometroBloqueio).
 
-    // Fallback defensivo: garante que o áudio fantasma continue tocando
-    // mesmo se o loop nativo falhar em algum navegador/situação de fundo.
-    const audioFantasma = document.getElementById('audio-fantasma');
-    if (audioFantasma) {
-      audioFantasma.addEventListener('ended', () => {
-        if (cronometroAtivo) {
-          audioFantasma.currentTime = 0;
-          audioFantasma.play().catch(() => {});
-        }
-      });
-    }
-
-    // Listener de visibilidade para atualizar o display ao retornar
+    // Listener de visibilidade para atualizar o display ao retornar.
+    // (Salvar o rascunho ao esconder e reconciliar eventos da notificação
+    // ao voltar é responsabilidade do cronometro-bloqueio.)
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && cronometroAtivo) {
-        // Força atualização imediata
         const agora = Date.now();
         const totalMs = tempoAcumulado + (agora - inicioCronometro);
         const totalSeg = Math.floor(totalMs / 1000);
@@ -527,40 +538,17 @@ const Leitura = (() => {
         const secs = totalSeg % 60;
         display.textContent = `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
         if (!animFrameId) atualizarDisplayLoop();
-
-        // O Android costuma pausar sozinho o áudio fantasma quando a tela
-        // fica bloqueada por um tempo longo. Se isso acontecer, o primeiro
-        // toque em Pausar/Retomar pode ser "engolido" pelo navegador só pra
-        // retomar o áudio (exigência de gesto do usuário), em vez de
-        // realmente acionar o botão. Resincroniza aqui, assim que a tela
-        // volta, pra não depender do toque do usuário pra isso.
-        if (audioFantasma && audioFantasma.paused) {
-          audioFantasma.loop = true;
-          audioFantasma.play().catch(() => {});
-        }
-        if ('mediaSession' in navigator) {
-          navigator.mediaSession.playbackState = 'playing';
-        }
-      } else if (document.visibilityState === 'hidden') {
-        // Tela sendo escondida/app indo pra segundo plano é o momento mais
-        // provável de o app ser fechado/encerrado pelo sistema sem aviso,
-        // então é aqui que salvamos o rascunho da sessão em andamento.
-        salvarRascunho();
       }
     });
-
-    // Fallback: 'pagehide' cobre o fechamento real da aba/app, que às vezes
-    // não passa pelo 'visibilitychange' (ex.: alguns navegadores desktop).
-    window.addEventListener('pagehide', salvarRascunho);
 
     // Carrega livros e histórico juntos e só então escolhe o livro padrão do
     // select, já que essa escolha depende dos dois (status "Lendo" vem dos
     // livros, e o desempate por sessão mais recente vem do histórico).
-    Promise.all([carregarLivros(), carregarHistorico()]).then(() => {
+    Promise.all([carregarLivros(), carregarHistorico()]).then(async () => {
       // Se havia uma sessão em andamento que não foi finalizada/registrada
       // (aba fechada, app derrubado, etc.), recupera ela em vez de aplicar
       // a seleção padrão de livro.
-      if (!restaurarRascunhoSeExistir()) {
+      if (!(await restaurarRascunhoSeExistir())) {
         selecionarLivroPadrao();
       }
       // Avisa quem estiver esperando a tela ficar pronta (ex.: a Jornada de
@@ -593,6 +581,9 @@ const Leitura = (() => {
       tempoAcumulado,
       cronometroAtivo,
       inicioCronometro,
+      sessaoId: sessaoCronometroId,
+      ultimoSinalVida,
+      finalizado: cronometroFinalizado,
       salvoEm: Date.now()
     };
     try {
@@ -610,7 +601,7 @@ const Leitura = (() => {
     }
   }
 
-  function restaurarRascunhoSeExistir() {
+  async function restaurarRascunhoSeExistir() {
     // Se o cronômetro já está ativo ou já tem tempo acumulado em memória, é
     // porque a sessão já está rolando nesta mesma execução do app (só
     // navegamos entre telas) — não há nada a recuperar do localStorage.
@@ -632,14 +623,26 @@ const Leitura = (() => {
       return false;
     }
 
-    // Congela o tempo decorrido até o instante do último salvamento do
-    // rascunho (se estava rodando, soma o intervalo entre o último início e
-    // esse salvamento). Não tenta estimar quanto tempo passou desde então —
-    // quem decide se retoma ou finaliza é o usuário.
-    let tempoCongelado = rascunho.tempoAcumulado || 0;
-    if (rascunho.cronometroAtivo && rascunho.inicioCronometro) {
-      tempoCongelado += Math.max(0, rascunho.salvoEm - rascunho.inicioCronometro);
+    // Reconcilia com os toques na notificação guardados pelo service worker
+    // e com o último sinal de vida: pausa pela tela bloqueada vale pelo
+    // horário do toque; se a página morreu sem pausa, congela no último
+    // sinal em vez de somar o período morto (calcularRestauracao).
+    let calculo = {
+      tempoAcumulado: (rascunho.tempoAcumulado || 0) +
+        (rascunho.cronometroAtivo && rascunho.inicioCronometro
+          ? Math.max(0, (rascunho.salvoEm || Date.now()) - rascunho.inicioCronometro)
+          : 0),
+      congeladoEm: rascunho.salvoEm || Date.now(),
+      motivo: 'rascunho',
+      idsAplicados: []
+    };
+    if (typeof CronometroBloqueio !== 'undefined') {
+      const eventos = (await CronometroBloqueio.lerEventos())
+        .filter(e => e.dono === 'leitura');
+      calculo = CronometroBloqueio.calcularRestauracao(rascunho, eventos, Date.now());
+      await CronometroBloqueio.apagarEventos(calculo.idsAplicados);
     }
+    const tempoCongelado = calculo.tempoAcumulado;
 
     if (tempoCongelado <= 0 && !rascunho.livroTexto) {
       limparRascunho();
@@ -660,6 +663,10 @@ const Leitura = (() => {
     tempoAcumulado = tempoCongelado;
     cronometroAtivo = false;
     inicioCronometro = null;
+    sessaoCronometroId = rascunho.sessaoId || null;
+    ultimoSinalVida = calculo.congeladoEm;
+    cronometroFinalizado = !!rascunho.finalizado;
+    ajusteManualDeTempo = calculo.motivo === 'sinal-antigo' || calculo.motivo === 'retomada-sem-sinal';
 
     const totalSeg = Math.floor(tempoAcumulado / 1000);
     const mins = Math.floor(totalSeg / 60);
@@ -672,52 +679,100 @@ const Leitura = (() => {
     btnPausar.classList.add('d-none');
     btnRetomar.classList.remove('d-none');
     btnFinalizar.classList.remove('d-none');
-    horaInicio.disabled = true;
-    horaFim.disabled = true;
+    // Pausado: as horas ficam editáveis para conferir/ajustar o tempo.
+    horaInicio.disabled = false;
+    horaFim.disabled = false;
 
-    Util.toast(`Sessão anterior recuperada (${mins} min já contabilizados). Toque em Retomar para continuar ou em Finalizar para registrar.`, 'info');
+    if (!cronometroFinalizado && typeof CronometroBloqueio !== 'undefined') {
+      CronometroBloqueio.assumirPausado('leitura', infoCronometro());
+    }
+    salvarRascunho();
+
+    if (calculo.motivo === 'sinal-antigo' || calculo.motivo === 'retomada-sem-sinal') {
+      const hora = new Date(calculo.congeladoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      Util.toast(`Sessão recuperada, mas o app foi encerrado com a tela bloqueada: congelei o tempo no último sinal de vida (${hora}, ${mins} min contabilizados). Confira e ajuste as horas se precisar, ou toque em Retomar para continuar.`, 'warning');
+    } else if (calculo.motivo === 'pausa-notificacao') {
+      const hora = new Date(calculo.congeladoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      Util.toast(`Sessão recuperada já pausada às ${hora} pela tela bloqueada (${mins} min contabilizados). Toque em Retomar para continuar ou em Finalizar para registrar.`, 'info');
+    } else {
+      Util.toast(`Sessão anterior recuperada (${mins} min já contabilizados). Toque em Retomar para continuar ou em Finalizar para registrar.`, 'info');
+    }
 
     return true;
   }
 
-  function configurarMediaSession() {
-  if (!('mediaSession' in navigator)) return;
-  // Apenas configura os action handlers – não inicia áudio ainda.
-  const actionHandlers = [
-    ['play', () => { if (!cronometroAtivo) iniciarCronometro(); }],
-    ['stop', () => { finalizarCronometro(); }]
-  ];
-  for (const [action, handler] of actionHandlers) {
-    try {
-      navigator.mediaSession.setActionHandler(action, handler);
-    } catch (error) {
-      console.log(`Media Session action ${action} not supported`);
-    }
+  // Livro atual para metadata da mídia/notificação da tela bloqueada.
+  // Precisa refletir o livro selecionado no momento em que o cronômetro
+  // inicia/retoma — iniciar sem reselecionar deixaria a metadata vazia e o
+  // Android pode se recusar a mostrar os controles sem metadata válida.
+  function infoCronometro() {
+    const livro = obterLivroSelecionado();
+    return {
+      titulo: livro?.Título || 'Leitura',
+      autor: livro?.Autor || 'calixteca',
+      capa: livro?.URLCapa || '',
+      sessaoId: sessaoCronometroId
+    };
   }
-}
 
+  // Mantido para os pontos que já chamavam ao selecionar/editar livro:
+  // só atualiza a metadata se este cronômetro for o dono dos controles.
   function atualizarMediaSession(livro) {
-    if (!('mediaSession' in navigator)) return;
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: livro?.Título || 'Leitura',
-      artist: livro?.Autor || document.title,
-      artwork: [
-        { src: livro?.URLCapa || 'img/icons/logo.png', sizes: '96x96', type: 'image/png' }
-      ]
+    if (typeof CronometroBloqueio === 'undefined') return;
+    if (CronometroBloqueio._internos.estado().donoAtivoId !== 'leitura') return;
+    CronometroBloqueio.atualizarEstado('leitura', {
+      titulo: livro?.Título || 'Leitura',
+      autor: livro?.Autor || 'calixteca',
+      capa: livro?.URLCapa || '',
+      sessaoId: sessaoCronometroId
+    }, { rodando: cronometroAtivo });
+  }
+
+  // Registra este cronômetro no módulo de tela bloqueada. Os eventos da
+  // notificação que chegam com a página viva são aplicados aqui, valendo
+  // pelo horário do toque; com rascunho ainda não restaurado, o evento fica
+  // guardado e quem aplica é restaurarRascunhoSeExistir.
+  function registrarCronometroBloqueio() {
+    if (typeof CronometroBloqueio === 'undefined') return;
+    CronometroBloqueio.registrar('leitura', {
+      estado: () => ({
+        rodando: cronometroAtivo,
+        temSessao: cronometroAtivo || tempoAcumulado > 0 || !!sessaoCronometroId,
+        finalizado: cronometroFinalizado,
+        sessaoId: sessaoCronometroId
+      }),
+      info: infoCronometro,
+      pausarEm: (quando, origem) => pausarCronometroEm(quando, origem),
+      retomarEm: (quando, origem) => retomarCronometroEm(quando, origem),
+      finalizar: () => finalizarCronometro(),
+      aplicarEvento: (evento) => {
+        if (cronometroFinalizado) return true; // toque velho: descarta
+        if (sessaoCronometroId && evento.sessaoId && evento.sessaoId !== sessaoCronometroId) return true;
+        if (!cronometroAtivo && tempoAcumulado === 0 && !sessaoCronometroId) {
+          // Sem sessão em memória: se há rascunho, ele ainda vai restaurar e
+          // aplicar o evento; sem rascunho, é evento velho e pode descartar.
+          let temRascunho = false;
+          try { temRascunho = !!Util.lsGet(CHAVE_RASCUNHO); } catch (e) { /* ignora */ }
+          return !temRascunho;
+        }
+        if (evento.tipo === 'pausar') {
+          if (cronometroAtivo) pausarCronometroEm(evento.quando, 'notificacao');
+          return true;
+        }
+        if (evento.tipo === 'retomar') {
+          if (!cronometroAtivo) retomarCronometroEm(evento.quando, 'notificacao');
+          return true;
+        }
+        return true;
+      },
+      aoSinalDeVida: (quando) => {
+        ultimoSinalVida = quando;
+        salvarRascunho();
+      },
+      aoEsconder: () => salvarRascunho()
     });
   }
-
-  // Garante que a metadata reflita o livro selecionado no momento em que o
-  // cronômetro realmente inicia/retoma — antes ela só era setada no evento
-  // "change" do datalist, então iniciar sem reselecionar deixava a metadata
-  // vazia/desatualizada e o Android/iOS podem se recusar a mostrar os
-  // controles na tela de bloqueio sem uma metadata válida.
-  function atualizarMediaSessionAtual() {
-    const texto = livroInput.value.trim();
-    const id = livroMap[texto];
-    const livro = livrosCache.find(l => l.ID === id);
-    atualizarMediaSession(livro);
-  }
+  registrarCronometroBloqueio();
 
   function adicionarItemAnotacao() {
     if (!templateAnotacao || !containerAnotacoes) return;
@@ -777,12 +832,23 @@ const Leitura = (() => {
     animFrameId = requestAnimationFrame(atualizarDisplayLoop);
   }
 
-      function iniciarCronometro() {
-    if (cronometroAtivo) return;
+  function novoIdSessaoCronometro() {
+    return 'leitura-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  }
+
+  function iniciarCronometro(opcoes = {}) {
+    if (cronometroAtivo) return false;
+    const quando = opcoes.quando || Date.now();
     if (tempoAcumulado === 0) {
-      horaInicio.value = new Date().toTimeString().slice(0, 5);
+      horaInicio.value = new Date(quando).toTimeString().slice(0, 5);
+      sessaoCronometroId = novoIdSessaoCronometro();
+    } else if (!sessaoCronometroId) {
+      sessaoCronometroId = novoIdSessaoCronometro();
     }
-    inicioCronometro = Date.now();
+    cronometroFinalizado = false;
+    ajusteManualDeTempo = false;
+    ultimoSinalVida = quando;
+    inicioCronometro = quando;
     cronometroAtivo = true;
     display.classList.add('pulsando');
     btnIniciar.classList.add('d-none');
@@ -793,29 +859,28 @@ const Leitura = (() => {
     horaFim.disabled = true;
     atualizarDisplayLoop();
 
-    // Metadata precisa estar setada ANTES/junto do play() para o SO aceitar
-    // o áudio como uma sessão de mídia válida e mostrar os controles.
-    atualizarMediaSessionAtual();
-
-    // Áudio fantasma: inicia e força loop (arquivo com duração real — ver silencio.wav)
-    const audio = document.getElementById('audio-fantasma');
-    if (audio) {
-      audio.loop = true;
-      audio.play().catch(() => {});
-    }
-    if ('mediaSession' in navigator) {
-      navigator.mediaSession.playbackState = 'playing';
+    // Assume os controles de tela bloqueada (mídia + notificação + áudio
+    // silencioso + sinal de vida) antes de salvar o rascunho.
+    if (typeof CronometroBloqueio !== 'undefined') {
+      CronometroBloqueio.reivindicar('leitura', infoCronometro(), opcoes);
     }
     salvarRascunho();
+    return true;
   }
 
-    function pausarCronometro() {
-    if (!cronometroAtivo) return;
+  // Pausa valendo a partir de `quando` (toque na tela bloqueada pode ter
+  // acontecido antes de a página acordar e reconciliar o evento).
+  function pausarCronometroEm(quando, origem) {
+    if (!cronometroAtivo) return false;
     cronometroAtivo = false;
     if (animFrameId) cancelAnimationFrame(animFrameId);
-    tempoAcumulado += Date.now() - inicioCronometro;
+    tempoAcumulado += Math.max(0, quando - inicioCronometro);
     inicioCronometro = null;
+    ultimoSinalVida = quando;
+    if (origem === 'audio-parado') ajusteManualDeTempo = true;
     display.classList.remove('pulsando');
+    const totalSegPausa = Math.floor(tempoAcumulado / 1000);
+    display.textContent = `${Math.floor(totalSegPausa / 60).toString().padStart(2, '0')}:${(totalSegPausa % 60).toString().padStart(2, '0')}`;
     btnPausar.classList.add('d-none');
     btnRetomar.classList.remove('d-none');
     horaInicio.disabled = false;
@@ -824,53 +889,62 @@ const Leitura = (() => {
       tempoAtivoInput.value = tempoAcumulado > 0 ? Math.max(1, Math.round(tempoAcumulado / 60000)) : '';
     }
 
-    const audio = document.getElementById('audio-fantasma');
-    if (audio) audio.pause();
-
-    if ('mediaSession' in navigator) {
-      navigator.mediaSession.playbackState = 'paused';
+    if (typeof CronometroBloqueio !== 'undefined') {
+      CronometroBloqueio.atualizarEstado('leitura', infoCronometro(), { rodando: false });
     }
     salvarRascunho();
+    return true;
   }
 
-    function retomarCronometro() {
-    if (cronometroAtivo) return;
-    inicioCronometro = Date.now();
+  function pausarCronometro() {
+    return pausarCronometroEm(Date.now(), 'tela');
+  }
+
+  // Retoma valendo a partir de `quando`, sem perder o tempo acumulado.
+  function retomarCronometroEm(quando, origem, opcoes = {}) {
+    if (cronometroAtivo) return false;
+    if (!sessaoCronometroId) sessaoCronometroId = novoIdSessaoCronometro();
+    cronometroFinalizado = false;
+    ajusteManualDeTempo = false;
+    ultimoSinalVida = quando;
+    inicioCronometro = quando;
     cronometroAtivo = true;
     display.classList.add('pulsando');
+    btnIniciar.classList.add('d-none');
     btnRetomar.classList.add('d-none');
     btnPausar.classList.remove('d-none');
+    btnFinalizar.classList.remove('d-none');
     horaInicio.disabled = true;
     horaFim.disabled = true;
     atualizarDisplayLoop();
 
-    atualizarMediaSessionAtual();
-
-    const audio = document.getElementById('audio-fantasma');
-    if (audio) {
-      audio.loop = true;
-      audio.play().catch(() => {});
-    }
-    if ('mediaSession' in navigator) {
-      navigator.mediaSession.playbackState = 'playing';
+    if (typeof CronometroBloqueio !== 'undefined') {
+      CronometroBloqueio.reivindicar('leitura', infoCronometro(), opcoes);
     }
     salvarRascunho();
+    return true;
   }
-  
-    function finalizarCronometro() {
+
+  function retomarCronometro(opcoes = {}) {
+    return retomarCronometroEm(Date.now(), 'tela', opcoes);
+  }
+
+  function finalizarCronometro(quando = Date.now()) {
     if (cronometroAtivo) {
       cronometroAtivo = false;
       if (animFrameId) cancelAnimationFrame(animFrameId);
-      tempoAcumulado += Date.now() - inicioCronometro;
+      tempoAcumulado += Math.max(0, quando - inicioCronometro);
       inicioCronometro = null;
     }
+    cronometroFinalizado = true;
+    ultimoSinalVida = quando;
     display.classList.remove('pulsando');
     const totalMs = tempoAcumulado;
     const totalSeg = Math.floor(totalMs / 1000);
     const mins = Math.floor(totalSeg / 60);
     const secs = totalSeg % 60;
     display.textContent = `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-    horaFim.value = new Date().toTimeString().slice(0, 5);
+    horaFim.value = new Date(quando).toTimeString().slice(0, 5);
     if (tempoAtivoInput) {
       tempoAtivoInput.value = totalMs > 0 ? Math.max(1, Math.round(totalMs / 60000)) : '';
     }
@@ -882,25 +956,28 @@ const Leitura = (() => {
     horaInicio.disabled = false;
     horaFim.disabled = false;
 
-    const audio = document.getElementById('audio-fantasma');
-    if (audio) audio.pause();
-
-    if ('mediaSession' in navigator) {
-      navigator.mediaSession.playbackState = 'none';
+    // Finalizar libera os controles de tela bloqueada e fecha a notificação.
+    if (typeof CronometroBloqueio !== 'undefined') {
+      CronometroBloqueio.liberar('leitura');
     }
     // Mantém o rascunho salvo (com o tempo final já congelado): o usuário
     // ainda precisa clicar em "Registrar Sessão" pra concluir, e se fechar
     // o app antes disso não pode perder o tempo que acabou de finalizar.
     salvarRascunho();
   }
-  
-    function resetarCronometro() {
+
+  function resetarCronometro() {
     if (cronometroAtivo) {
       cronometroAtivo = false;
       if (animFrameId) cancelAnimationFrame(animFrameId);
     }
+    const sessaoAnterior = sessaoCronometroId;
     tempoAcumulado = 0;
     inicioCronometro = null;
+    sessaoCronometroId = null;
+    ultimoSinalVida = null;
+    cronometroFinalizado = false;
+    ajusteManualDeTempo = false;
     display.textContent = '00:00';
     display.classList.remove('pulsando');
     if (tempoAtivoInput) tempoAtivoInput.value = '';
@@ -913,17 +990,14 @@ const Leitura = (() => {
     horaInicio.value = '';
     horaFim.value = '';
 
-    const audio = document.getElementById('audio-fantasma');
-    if (audio) audio.pause();
-
-    if ('mediaSession' in navigator) {
-      navigator.mediaSession.playbackState = 'none';
+    if (typeof CronometroBloqueio !== 'undefined') {
+      CronometroBloqueio.liberar('leitura', { limparEventosDaSessao: sessaoAnterior });
     }
     // Sessão registrada com sucesso ou descartada de propósito (botão
     // "Limpar") — não há mais nada em andamento pra recuperar depois.
     limparRascunho();
   }
-  
+
   function carregarLivros() {
     promessaLivros = (async () => {
       try {

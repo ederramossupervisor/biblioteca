@@ -1,5 +1,5 @@
-// Calixteca – Service Worker v36 (shell completo + cache sob demanda para libs pesadas + cache de imagens/capas)
-const CACHE_NAME = 'leituras-v47';
+// Calixteca – Service Worker (shell completo + cache sob demanda para libs pesadas + cache de imagens/capas + notificação do cronômetro)
+const CACHE_NAME = 'leituras-v48';
 const RUNTIME_CACHE_NAME = 'leituras-runtime-v15';
 
 // App shell: tudo que o app precisa pra funcionar offline logo de cara.
@@ -46,6 +46,7 @@ const ASSETS = [
   './js/classificacao.js',
   './js/livros.js',
   './js/ocr.js',
+  './js/cronometro-bloqueio.js',
   './js/leitura.js',
   './js/dashboard.js',
   './js/biblioteca.js',
@@ -65,6 +66,7 @@ const ASSETS = [
   './js/auditoria.js',
   './js/leitor.js',
   './js/app.js',
+  './audio/silencio.wav',
   'https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css',
   'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css',
   'https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js',
@@ -150,4 +152,107 @@ self.addEventListener('fetch', event => {
       return cached || fetchPromise;
     })
   );
+});
+
+// ---------- Notificação do cronômetro de leitura (tela bloqueada) ----------
+// Botões Pausar/Retomar da notificação persistente da sessão. O clique acorda
+// este service worker mesmo com a página congelada ou morta: gravamos o
+// evento com o horário EXATO do toque em IndexedDB (service worker não tem
+// localStorage), avisamos as páginas abertas e trocamos a notificação para o
+// estado oposto — sem abrir/focar o app à força num toque de botão. A página
+// reconcilia depois, valendo pelo horário do toque (js/cronometro-bloqueio.js).
+// Nomes abaixo em sincronia com js/cronometro-bloqueio.js.
+const CRONOMETRO_DB = 'calixteca-cronometro';
+const CRONOMETRO_STORE = 'eventos';
+const CRONOMETRO_TAG = 'calixteca-sessao';
+
+function cronometroAbrirBanco() {
+  return new Promise((resolve, reject) => {
+    const pedido = indexedDB.open(CRONOMETRO_DB, 1);
+    pedido.onupgradeneeded = () => {
+      const db = pedido.result;
+      if (!db.objectStoreNames.contains(CRONOMETRO_STORE)) {
+        db.createObjectStore(CRONOMETRO_STORE, { keyPath: 'id', autoIncrement: true });
+      }
+    };
+    pedido.onsuccess = () => resolve(pedido.result);
+    pedido.onerror = () => reject(pedido.error);
+  });
+}
+
+async function cronometroGravarEvento(evento) {
+  const db = await cronometroAbrirBanco();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(CRONOMETRO_STORE, 'readwrite');
+    tx.objectStore(CRONOMETRO_STORE).add(evento);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+self.addEventListener('notificationclick', (event) => {
+  const dados = (event.notification && event.notification.data) || {};
+  if (dados.tipo !== 'calixteca-sessao') return;
+
+  const acao = event.action;
+  if (acao === 'pausar' || acao === 'retomar') {
+    const quando = Date.now();
+    const rodandoAgora = acao === 'retomar';
+    const tituloLivro = dados.titulo || 'Leitura';
+    event.waitUntil((async () => {
+      await cronometroGravarEvento({
+        tipo: acao,
+        quando,
+        dono: dados.dono || 'leitura',
+        sessaoId: dados.sessaoId || null
+      });
+      // Avisa as páginas abertas para reconciliarem na hora, se estiverem vivas.
+      const janelas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      janelas.forEach(janela => {
+        try {
+          janela.postMessage({
+            tipo: 'calixteca-cronometro-evento',
+            evento: { tipo: acao, quando, dono: dados.dono || 'leitura', sessaoId: dados.sessaoId || null }
+          });
+        } catch (e) { /* ignora */ }
+      });
+      // Troca a notificação para o estado oposto usando os dados guardados
+      // nela (mesma tag substitui a anterior, sem fechar/abrir o app).
+      await self.registration.showNotification(
+        rodandoAgora ? `Lendo: ${tituloLivro}` : `Pausado: ${tituloLivro}`,
+        {
+          body: rodandoAgora
+            ? 'Cronômetro de leitura rodando. Toque em Pausar ao interromper.'
+            : 'Cronômetro de leitura pausado. Toque em Retomar para continuar.',
+          icon: 'img/icons/icon-192x192.png',
+          badge: 'img/icons/icon-96x96.png',
+          tag: CRONOMETRO_TAG,
+          silent: true,
+          requireInteraction: true,
+          actions: [
+            rodandoAgora
+              ? { action: 'pausar', title: 'Pausar' }
+              : { action: 'retomar', title: 'Retomar' }
+          ],
+          data: { ...dados, rodando: rodandoAgora }
+        }
+      );
+    })());
+    return;
+  }
+
+  // Toque no corpo da notificação: abre/foca o app na página da sessão.
+  event.notification.close();
+  const pagina = dados.dono === 'leitor' ? 'leitor' : 'leitura';
+  const alvo = new URL(dados.url || `./index.html?page=${pagina}`, self.registration.scope).href;
+  event.waitUntil((async () => {
+    const janelas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const janela of janelas) {
+      if (janela.url.startsWith(self.registration.scope)) {
+        try { janela.postMessage({ tipo: 'calixteca-abrir-pagina', pagina }); } catch (e) { /* ignora */ }
+        return janela.focus();
+      }
+    }
+    return self.clients.openWindow(alvo);
+  })());
 });
