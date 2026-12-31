@@ -2177,8 +2177,10 @@ const API = (() => {
       notaImpactoPessoal: l.notaImpactoPessoal ?? null, favorito: !!l.favorito,
       dataTermino: l.dataTermino ? formatDataLocal(l.dataTermino) : null
     } : null;
-    // Livro do ano: maior nota; empate decide favorito, depois o maior.
-    const comNota = concluidosAno.filter((l) => l.nota !== null && l.nota !== undefined && !isNaN(l.nota));
+    // Livro do ano: maior nota geral válida (> 0); nota 0/null/vazia é
+    // ausência de avaliação e nunca disputa. Empate decide favorito,
+    // depois o maior em páginas. Sem nenhum avaliado, não há vencedor.
+    const comNota = concluidosAno.filter((l) => Number.isFinite(Number(l.nota)) && Number(l.nota) > 0);
     const livroDoAno = comNota.length ? comNota.slice().sort((a, b) =>
       (b.nota - a.nota) || ((b.favorito ? 1 : 0) - (a.favorito ? 1 : 0)) || (b.numPag - a.numPag))[0] : null;
     const livrosDoAnoEmpatados = livroDoAno
@@ -2561,8 +2563,10 @@ const API = (() => {
       notaImpactoPessoal: l.notaImpactoPessoal ?? null, favorito: !!l.favorito,
       dataTermino: l.dataTermino ? formatDataLocal(l.dataTermino) : null
     } : null;
-    // Livro do mês: maior nota; empate decide favorito, depois o maior.
-    const comNota = concluidosMes.filter((l) => l.nota !== null && l.nota !== undefined && !isNaN(l.nota));
+    // Livro do mês: maior nota geral válida (> 0); nota 0/null/vazia é
+    // ausência de avaliação e nunca disputa. Empate decide favorito,
+    // depois o maior em páginas. Sem nenhum avaliado, não há vencedor.
+    const comNota = concluidosMes.filter((l) => Number.isFinite(Number(l.nota)) && Number(l.nota) > 0);
     const livroDoMes = comNota.length ? comNota.slice().sort((a, b) =>
       (b.nota - a.nota) || ((b.favorito ? 1 : 0) - (a.favorito ? 1 : 0)) || (b.numPag - a.numPag))[0] : null;
     const livrosDoMesEmpatados = livroDoMes
