@@ -49,6 +49,53 @@ const API = (() => {
     return _ALIASES_CONTO_CRONICA.has(chave) ? 'Conto e crônica' : texto;
   }
 
+  // Avaliação: nota geral manual em meias estrelas + critérios opcionais.
+  // Critério vazio é null (não avaliado), nunca zero; edição parcial só
+  // altera os critérios que vieram no objeto.
+  const _CRITERIOS_AVALIACAO = [
+    { campo: 'notaEscrita', coluna: 'nota_escrita', rotulo: 'Escrita' },
+    { campo: 'notaHistoriaConteudo', coluna: 'nota_historia_conteudo', rotulo: 'História ou conteúdo' },
+    { campo: 'notaImpactoPessoal', coluna: 'nota_impacto_pessoal', rotulo: 'Impacto pessoal' }
+  ];
+  function _numCriterio(valor) {
+    if (valor === '' || valor === null || valor === undefined) return null;
+    const n = Number(String(valor).replace(',', '.'));
+    if (!Number.isFinite(n) || n <= 0) return null;
+    return Math.max(0.5, Math.min(5, Math.round(n * 2) / 2));
+  }
+  function _numNotaGeral(valor) {
+    if (valor === '' || valor === null || valor === undefined) return null;
+    const n = Number(String(valor).replace(',', '.'));
+    if (!Number.isFinite(n)) return null;
+    if (n <= 0) return 0;
+    // Valor legado >5 (escala antiga 0–10) não é truncado aqui; a
+    // conversão para meias estrelas acontece no formulário.
+    if (n > 5) return n;
+    return Math.max(0.5, Math.min(5, Math.round(n * 2) / 2));
+  }
+  function _criteriosDaLinha(linha) {
+    const criterios = {};
+    _CRITERIOS_AVALIACAO.forEach((c) => { criterios[c.campo] = _numCriterio(linha ? linha[c.coluna] : null); });
+    return criterios;
+  }
+  function _aplicarCriterios(origem, destino) {
+    if (!origem || !destino) return destino;
+    _CRITERIOS_AVALIACAO.forEach((c) => {
+      if (Object.prototype.hasOwnProperty.call(origem, c.campo)) {
+        destino[c.coluna] = _numCriterio(origem[c.campo]);
+      } else if (Object.prototype.hasOwnProperty.call(origem, c.coluna)) {
+        destino[c.coluna] = _numCriterio(origem[c.coluna]);
+      }
+    });
+    return destino;
+  }
+  function _mediaValores(valores) {
+    const validos = (valores || []).map(_numCriterio).filter((v) => v !== null);
+    return validos.length
+      ? Math.round((validos.reduce((soma, v) => soma + v, 0) / validos.length) * 10) / 10
+      : null;
+  }
+
   function mapLivroFull(r) {
     return {
       ID: r.id, Título: r.titulo || '', Subtítulo: r.subtitulo || '', Autor: r.autor || '',
@@ -56,7 +103,9 @@ const API = (() => {
       Idioma: r.idioma || '', NacionalidadeAutor: r.nacionalidade_autor || '',
       NúmeroPáginas: r.numero_paginas || '', Formato: r.formato || '', Gênero: _normalizarGenero(r.genero),
       Subgênero: r.subgenero || '', Status: r.status || '', DataInício: r.data_inicio || '',
-      DataTérmino: r.data_termino || '', Nota: r.nota ?? '', Avaliação: r.avaliacao || '',
+      DataTérmino: r.data_termino || '', Nota: r.nota ?? '',
+      NotaEscrita: r.nota_escrita ?? null, NotaHistoriaConteudo: r.nota_historia_conteudo ?? null,
+      NotaImpactoPessoal: r.nota_impacto_pessoal ?? null, Avaliação: r.avaliacao || '',
       Favorito: !!r.favorito, Clássico: !!r.classico, Preço: r.preco ?? '',
       LocalCompra: r.local_compra || '', Tags: r.tags || '', Observações: r.observacoes || '',
       ImagemCapa: r.imagem_capa || '', URLCapa: r.url_capa || '', DataCadastro: r.data_cadastro || '',
@@ -70,7 +119,9 @@ const API = (() => {
   function mapLivroResumo(r) {
     return {
       ID: r.id, Título: r.titulo || '', Autor: r.autor || '', NúmeroPáginas: r.numero_paginas || '',
-      Status: r.status || '', PáginasLidasAcumuladas: r.paginas_lidas || 0,
+      Status: r.status || '', Nota: r.nota ?? '', NotaEscrita: r.nota_escrita ?? null,
+      NotaHistoriaConteudo: r.nota_historia_conteudo ?? null, NotaImpactoPessoal: r.nota_impacto_pessoal ?? null,
+      PáginasLidasAcumuladas: r.paginas_lidas || 0,
       URLCapa: r.url_capa || r.imagem_capa || '', ImagemCapa: r.imagem_capa || r.url_capa || '',
       Obra: r.obra || '', VolumeNumero: r.volume_numero || '', VolumeTotal: r.volume_total || '',
       Colecao: r.colecao || '', ColecaoNumero: r.colecao_numero || '', ColecaoTotal: r.colecao_total || ''
@@ -84,7 +135,10 @@ const API = (() => {
       numero_paginas: Number(book.numeroPaginas) || 0, formato: book.formato || 'Físico',
       genero: _normalizarGenero(book.genero), subgenero: book.subgenero || '', status: book.status || 'Quero ler',
       data_inicio: book.dataInicio || null, data_termino: book.dataTermino || null,
-      nota: (book.nota !== undefined && book.nota !== '') ? Number(book.nota) : null,
+      nota: _numNotaGeral(book.nota),
+      nota_escrita: _numCriterio(book.notaEscrita),
+      nota_historia_conteudo: _numCriterio(book.notaHistoriaConteudo),
+      nota_impacto_pessoal: _numCriterio(book.notaImpactoPessoal),
       avaliacao: book.avaliacao || '', favorito: !!book.favorito, classico: !!book.classico,
       preco: (book.preco !== undefined && book.preco !== '') ? Number(book.preco) : null,
       local_compra: book.localCompra || '', tags: book.tags || '', observacoes: book.observacoes || '',
@@ -192,7 +246,10 @@ const API = (() => {
       return (ciclosPorLivro[l.id] || []).filter((c) => c.status === 'Finalizado');
     }
     return l.status === 'Finalizado'
-      ? [{ ciclo_numero: 1, status: 'Finalizado', data_termino: l.data_termino || null }]
+      ? [{ ciclo_numero: 1, status: 'Finalizado', data_termino: l.data_termino || null,
+           nota: l.nota ?? null, nota_escrita: l.nota_escrita ?? null,
+           nota_historia_conteudo: l.nota_historia_conteudo ?? null,
+           nota_impacto_pessoal: l.nota_impacto_pessoal ?? null }]
       : [];
   }
   function _concluidosColapsados(livrosRaw, ciclosPorLivro) {
@@ -213,7 +270,8 @@ const API = (() => {
           genero: _normalizarGenero(l.genero), subgenero: (l.subgenero || '').toString().trim(),
           numPag: Number(l.numero_paginas) || 0,
           capa, capas: capa ? [{ titulo: l.titulo || '', capa }] : [],
-          nota: (l.nota === null || l.nota === undefined || l.nota === '') ? null : Number(l.nota),
+          nota: _numNotaGeral(ciclo.nota ?? l.nota) || null,
+          ..._criteriosDaLinha({ nota_escrita: ciclo.nota_escrita ?? l.nota_escrita, nota_historia_conteudo: ciclo.nota_historia_conteudo ?? l.nota_historia_conteudo, nota_impacto_pessoal: ciclo.nota_impacto_pessoal ?? l.nota_impacto_pessoal }),
           favorito: !!l.favorito,
           dataInicio: l.data_inicio ? parseDataLocal(l.data_inicio) : null,
           dataTermino: ciclo.data_termino ? parseDataLocal(ciclo.data_termino) : null
@@ -236,7 +294,13 @@ const API = (() => {
           ? new Date(Math.max(...datas.map((d) => d.getTime()))) : null;
         const ordenados = volumes.slice().sort((a, b) => (Number(a.volume_numero) || 0) - (Number(b.volume_numero) || 0));
         const ultimo = ordenados[ordenados.length - 1];
-        const notas = volumes.map((v) => Number(v.nota)).filter((n) => !isNaN(n) && n > 0);
+        const notas = volumes.map((v, indice) => _numNotaGeral((doCiclo[indice] && doCiclo[indice].nota) ?? v.nota))
+          .filter((n) => n !== null && n > 0);
+        const criteriosObra = {};
+        _CRITERIOS_AVALIACAO.forEach((c) => {
+          criteriosObra[c.campo] = _mediaValores(volumes.map((v, indice) =>
+            (doCiclo[indice] && doCiclo[indice][c.coluna]) ?? v[c.coluna]));
+        });
         const inicios = volumes.map((v) => v.data_inicio ? parseDataLocal(v.data_inicio) : null)
           .filter((d) => d && !isNaN(d.getTime()));
         concluidos.push({
@@ -249,6 +313,7 @@ const API = (() => {
           capa: ultimo.url_capa || ultimo.imagem_capa || (ordenados[0].url_capa || ordenados[0].imagem_capa || ''),
           capas: ordenados.map((v) => ({ titulo: v.titulo || '', capa: v.url_capa || v.imagem_capa || '' })),
           nota: notas.length ? Math.round((notas.reduce((s, n) => s + n, 0) / notas.length) * 10) / 10 : null,
+          ...criteriosObra,
           favorito: volumes.some((v) => !!v.favorito),
           dataInicio: inicios.length ? new Date(Math.min(...inicios.map((d) => d.getTime()))) : null,
           dataTermino
@@ -263,7 +328,7 @@ const API = (() => {
     try {
       const [obrasR, leiturasR] = await Promise.all([
         sb.from('obras').select('id,livro_origem_id'),
-        sb.from('leituras').select('obra_id,livro_id,ciclo_numero,status,data_termino')
+        sb.from('leituras').select('obra_id,livro_id,ciclo_numero,status,data_termino,nota,nota_escrita,nota_historia_conteudo,nota_impacto_pessoal')
       ]);
       if (obrasR.error || leiturasR.error) return null;
       const livroDaObra = {};
@@ -512,7 +577,8 @@ const API = (() => {
     if (tem('status')) row.status = book.status || 'Quero ler';
     if (tem('dataInicio')) row.data_inicio = book.dataInicio || null;
     if (tem('dataTermino')) row.data_termino = book.dataTermino || null;
-    if (tem('nota')) row.nota = (book.nota !== undefined && book.nota !== '') ? Number(book.nota) : null;
+    if (tem('nota')) row.nota = _numNotaGeral(book.nota);
+    _aplicarCriterios(book, row);
     if (tem('avaliacao')) row.avaliacao = book.avaliacao || '';
     if (tem('favorito')) row.favorito = !!book.favorito;
     if (tem('classico')) row.classico = !!book.classico;
@@ -646,8 +712,10 @@ const API = (() => {
         obra_id: obra.id, edicao_id: edicao.id, exemplar_id: exemplar.id,
         livro_id: livro.id, ciclo_numero: proximoCiclo, status: livro.status,
         data_inicio: livro.data_inicio, data_termino: livro.data_termino,
-        nota: livro.nota, avaliacao: livro.avaliacao,
-        paginas_lidas: livro.paginas_lidas || 0
+        nota: livro.nota, nota_escrita: livro.nota_escrita ?? null,
+        nota_historia_conteudo: livro.nota_historia_conteudo ?? null,
+        nota_impacto_pessoal: livro.nota_impacto_pessoal ?? null,
+        avaliacao: livro.avaliacao, paginas_lidas: livro.paginas_lidas || 0
       }, 'livro_id', livro.id);
       try {
         if (leitura.data_inicio) await _registrarEventoSeNovo(leitura.id, livro.id, 'inicio', leitura.data_inicio);
@@ -717,7 +785,10 @@ const API = (() => {
     const leituraAntes = camadas.leitura;
     const leituraPatch = {
       status: livro.status, data_inicio: livro.data_inicio, data_termino: livro.data_termino,
-      nota: livro.nota, avaliacao: livro.avaliacao, updated_at: agora
+      nota: livro.nota, nota_escrita: livro.nota_escrita ?? null,
+      nota_historia_conteudo: livro.nota_historia_conteudo ?? null,
+      nota_impacto_pessoal: livro.nota_impacto_pessoal ?? null,
+      avaliacao: livro.avaliacao, updated_at: agora
     };
     // Páginas de `livros` são acumuladas de todos os ciclos; só o ciclo 1
     // as espelha. Ciclos de releitura têm páginas próprias (ver sessões).
@@ -1108,14 +1179,16 @@ const API = (() => {
     const l = dados.leitura || {};
     const { data: existentes } = await sb.from('leituras').select('ciclo_numero').eq('obra_id', obra.id);
     const ciclo = Math.max(0, ...(existentes || []).map(r => Number(r.ciclo_numero) || 0)) + 1;
-    const { data, error } = await sb.from('leituras').insert({
+    const novaLeitura = {
       obra_id: obra.id, edicao_id: l.edicaoID || edicao.id,
       exemplar_id: l.exemplarID || exemplar.id, livro_id: null, ciclo_numero: ciclo,
       status: l.status || 'Quero ler', data_inicio: l.dataInicio || null,
       data_termino: l.dataTermino || null,
-      nota: (l.nota !== '' && l.nota != null) ? Number(l.nota) : null,
+      nota: _numNotaGeral(l.nota),
       avaliacao: l.avaliacao || null, paginas_lidas: Number(l.paginasLidas) || 0
-    }).select('*').single();
+    };
+    _aplicarCriterios(l, novaLeitura);
+    const { data, error } = await sb.from('leituras').insert(novaLeitura).select('*').single();
     if (error) throw new Error(error.message);
     try {
       if (data.data_inicio) await _registrarEventoSeNovo(data.id, dados.livroID, 'inicio', data.data_inicio);
@@ -1174,13 +1247,19 @@ const API = (() => {
     if (tem('percentualAtual')) patch.percentual_atual = _numOuNull(pr.percentualAtual, { percentual: true });
     if (tem('audioMinutoAtual')) patch.audio_minuto_atual = _numOuNull(pr.audioMinutoAtual);
     if (tem('paginasLidas')) patch.paginas_lidas = Number(pr.paginasLidas) || 0;
-    if (tem('nota')) patch.nota = (pr.nota !== '' && pr.nota != null) ? Number(pr.nota) : null;
+    if (tem('nota')) patch.nota = _numNotaGeral(pr.nota);
+    _aplicarCriterios(pr, patch);
     const { data, error } = await sb.from('leituras').update(patch).eq('id', alvo.id).select('*').single();
     if (error) throw new Error(error.message);
-    // Nota do ciclo atual também é a nota da ficha.
-    if (tem('nota') && alvo.id === leitura.id) {
-      await sb.from('livros').update({ nota: patch.nota, ultima_atualizacao: new Date().toISOString() })
-        .eq('id', dados.livroID);
+    // Nota/critérios do ciclo atual também são os da ficha.
+    const mexeuAvaliacao = tem('nota') || _CRITERIOS_AVALIACAO.some((c) => tem(c.campo));
+    if (mexeuAvaliacao && alvo.id === leitura.id) {
+      const livroPatch = { ultima_atualizacao: new Date().toISOString() };
+      if (tem('nota')) livroPatch.nota = patch.nota;
+      _CRITERIOS_AVALIACAO.forEach((c) => {
+        if (Object.prototype.hasOwnProperty.call(patch, c.coluna)) livroPatch[c.coluna] = patch[c.coluna];
+      });
+      await sb.from('livros').update(livroPatch).eq('id', dados.livroID);
     }
     return { status: 'ok', leitura: data };
   }
@@ -1213,7 +1292,8 @@ const API = (() => {
         obra_id: obra.id, edicao_id: atual.edicao_id || edicao.id,
         exemplar_id: atual.exemplar_id || exemplar.id, livro_id: null,
         ciclo_numero: ciclo, status: novoStatus, data_inicio: data,
-        data_termino: null, nota: null, avaliacao: null, paginas_lidas: 0
+        data_termino: null, nota: null, nota_escrita: null, nota_historia_conteudo: null,
+        nota_impacto_pessoal: null, avaliacao: null, paginas_lidas: 0
       }).select('*').single();
       if (eNova) throw new Error(eNova.message);
       // Move o ponteiro do ciclo atual (livro_id único) para o novo ciclo.
@@ -1225,7 +1305,8 @@ const API = (() => {
       // término; páginas acumuladas de todos os ciclos são preservadas.
       r = await sb.from('livros').update({
         status: novoStatus, data_inicio: data, data_termino: null,
-        nota: null, avaliacao: '', ultima_atualizacao: agora
+        nota: null, nota_escrita: null, nota_historia_conteudo: null,
+        nota_impacto_pessoal: null, avaliacao: '', ultima_atualizacao: agora
       }).eq('id', livroID);
       if (r.error) throw new Error(r.error.message);
       const evento = await _registrarEventoSeNovo(nova.id, livroID, 'releitura', data,
@@ -1269,7 +1350,11 @@ const API = (() => {
     }
     const notaInformada = dados.nota !== '' && dados.nota != null;
     if (tipo === 'concluir' && notaInformada) {
-      leituraPatch.nota = Number(dados.nota); livroPatch.nota = Number(dados.nota);
+      leituraPatch.nota = _numNotaGeral(dados.nota); livroPatch.nota = leituraPatch.nota;
+    }
+    if (tipo === 'concluir' && dados.criterios) {
+      _aplicarCriterios(dados.criterios, leituraPatch);
+      _aplicarCriterios(dados.criterios, livroPatch);
     }
     let r = await sb.from('leituras').update(leituraPatch).eq('id', atual.id);
     if (r.error) throw new Error(r.error.message);
@@ -1277,7 +1362,7 @@ const API = (() => {
     if (r.error) throw new Error(r.error.message);
     const evento = await _registrarEventoSeNovo(atual.id, livroID, regra.evento, data, {
       motivo: dados.motivo, observacao: dados.observacao,
-      nota: tipo === 'concluir' ? (notaInformada ? Number(dados.nota) : atual.nota) : dados.nota
+      nota: tipo === 'concluir' ? (notaInformada ? _numNotaGeral(dados.nota) : atual.nota) : dados.nota
     });
     return { status: 'ok', leitura: { ...atual, ...leituraPatch }, evento, livroStatus: novoStatus };
   }
@@ -1305,7 +1390,14 @@ const API = (() => {
     const patch = {};
     if ((dados.tipoEvento === 'inicio' || dados.tipoEvento === 'releitura') && !alvo.data_inicio) patch.data_inicio = data;
     if ((dados.tipoEvento === 'termino' || dados.tipoEvento === 'abandono') && !alvo.data_termino) patch.data_termino = data;
-    if (dados.tipoEvento === 'termino' && alvo.nota == null && dados.nota !== '' && dados.nota != null) patch.nota = Number(dados.nota);
+    if (dados.tipoEvento === 'termino' && alvo.nota == null && dados.nota !== '' && dados.nota != null) patch.nota = _numNotaGeral(dados.nota);
+    if (dados.tipoEvento === 'termino' && dados.criterios) {
+      const criteriosEvento = {};
+      _aplicarCriterios(dados.criterios, criteriosEvento);
+      _CRITERIOS_AVALIACAO.forEach((c) => {
+        if (alvo[c.coluna] == null && criteriosEvento[c.coluna] != null) patch[c.coluna] = criteriosEvento[c.coluna];
+      });
+    }
     if (Object.keys(patch).length) {
       patch.updated_at = new Date().toISOString();
       await sb.from('leituras').update(patch).eq('id', alvo.id);
@@ -1314,6 +1406,9 @@ const API = (() => {
         if (patch.data_inicio) livroPatch.data_inicio = patch.data_inicio;
         if (patch.data_termino) livroPatch.data_termino = patch.data_termino;
         if (patch.nota != null) livroPatch.nota = patch.nota;
+        _CRITERIOS_AVALIACAO.forEach((c) => {
+          if (patch[c.coluna] != null) livroPatch[c.coluna] = patch[c.coluna];
+        });
         await sb.from('livros').update(livroPatch).eq('id', dados.livroID);
       }
     }
@@ -1338,7 +1433,7 @@ const API = (() => {
     if (tem('paginaFinal')) patch.pagina_final = _numOuNull(c.paginaFinal, { inteiro: true });
     if (tem('lido')) patch.lido = !!c.lido;
     if (tem('dataLeitura')) patch.data_leitura = c.dataLeitura || null;
-    if (tem('nota')) patch.nota = (c.nota !== '' && c.nota != null) ? Number(c.nota) : null;
+    if (tem('nota')) patch.nota = _numNotaGeral(c.nota);
     if (tem('observacao')) patch.observacao = c.observacao || null;
     return patch;
   }
@@ -2049,7 +2144,7 @@ const API = (() => {
       : null;
 
     const livrosRaw = await todos('livros',
-      'id,titulo,status,data_inicio,data_termino,genero,subgenero,autor,editora,numero_paginas,nota,favorito,url_capa,imagem_capa,obra,volume_numero,volume_total');
+      'id,titulo,status,data_inicio,data_termino,genero,subgenero,autor,editora,numero_paginas,nota,nota_escrita,nota_historia_conteudo,nota_impacto_pessoal,favorito,url_capa,imagem_capa,obra,volume_numero,volume_total');
     const generosCont = {}, autoresCont = {};
     const concluidosAno = _concluidosColapsados(livrosRaw, await _ciclosPorLivro())
       .filter((l) => l.dataTermino && l.dataTermino.getFullYear() === ano)
@@ -2077,13 +2172,17 @@ const API = (() => {
 
     const resumoLivro = (l) => l ? {
       titulo: l.titulo, autor: l.autor, capa: l.capa || '', numPag: l.numPag,
-      nota: l.nota, favorito: !!l.favorito,
+      nota: l.nota, notaEscrita: l.notaEscrita ?? null,
+      notaHistoriaConteudo: l.notaHistoriaConteudo ?? null,
+      notaImpactoPessoal: l.notaImpactoPessoal ?? null, favorito: !!l.favorito,
       dataTermino: l.dataTermino ? formatDataLocal(l.dataTermino) : null
     } : null;
     // Livro do ano: maior nota; empate decide favorito, depois o maior.
     const comNota = concluidosAno.filter((l) => l.nota !== null && l.nota !== undefined && !isNaN(l.nota));
     const livroDoAno = comNota.length ? comNota.slice().sort((a, b) =>
       (b.nota - a.nota) || ((b.favorito ? 1 : 0) - (a.favorito ? 1 : 0)) || (b.numPag - a.numPag))[0] : null;
+    const livrosDoAnoEmpatados = livroDoAno
+      ? comNota.filter((l) => Number(l.nota) === Number(livroDoAno.nota)).map(resumoLivro) : [];
     const maiorLivro = concluidosAno.length
       ? concluidosAno.slice().sort((a, b) => b.numPag - a.numPag)[0] : null;
     // Leitura mais rápida: velocidade nas sessões do ano, só com base
@@ -2309,7 +2408,7 @@ const API = (() => {
       capas: concluidosAno.flatMap((l) => (l.capas && l.capas.length)
         ? l.capas.map((c) => ({ titulo: c.titulo || l.titulo, capa: c.capa || '' }))
         : [{ titulo: l.titulo, capa: l.capa || '' }]),
-      livroDoAno: resumoLivro(livroDoAno),
+      livroDoAno: resumoLivro(livroDoAno), livrosDoAnoEmpatados,
       maiorLivro: maiorLivro && maiorLivro.numPag > 0 ? resumoLivro(maiorLivro) : null,
       leituraMaisRapida,
       livroMaisTempo,
@@ -2414,7 +2513,7 @@ const API = (() => {
     }
 
     const livrosRaw = await todos('livros',
-      'id,titulo,status,data_inicio,data_termino,genero,subgenero,autor,editora,numero_paginas,paginas_lidas,paginas_anos_anteriores,nota,favorito,url_capa,imagem_capa,obra,volume_numero,volume_total');
+      'id,titulo,status,data_inicio,data_termino,genero,subgenero,autor,editora,numero_paginas,paginas_lidas,paginas_anos_anteriores,nota,nota_escrita,nota_historia_conteudo,nota_impacto_pessoal,favorito,url_capa,imagem_capa,obra,volume_numero,volume_total');
     const livroPorId = {};
     (livrosRaw || []).forEach((l) => { if (l.id) livroPorId[l.id] = l; });
 
@@ -2457,13 +2556,17 @@ const API = (() => {
 
     const resumoLivro = (l) => l ? {
       titulo: l.titulo, autor: l.autor, capa: l.capa || '', numPag: l.numPag,
-      nota: l.nota, favorito: !!l.favorito,
+      nota: l.nota, notaEscrita: l.notaEscrita ?? null,
+      notaHistoriaConteudo: l.notaHistoriaConteudo ?? null,
+      notaImpactoPessoal: l.notaImpactoPessoal ?? null, favorito: !!l.favorito,
       dataTermino: l.dataTermino ? formatDataLocal(l.dataTermino) : null
     } : null;
     // Livro do mês: maior nota; empate decide favorito, depois o maior.
     const comNota = concluidosMes.filter((l) => l.nota !== null && l.nota !== undefined && !isNaN(l.nota));
     const livroDoMes = comNota.length ? comNota.slice().sort((a, b) =>
       (b.nota - a.nota) || ((b.favorito ? 1 : 0) - (a.favorito ? 1 : 0)) || (b.numPag - a.numPag))[0] : null;
+    const livrosDoMesEmpatados = livroDoMes
+      ? comNota.filter((l) => Number(l.nota) === Number(livroDoMes.nota)).map(resumoLivro) : [];
 
     const grupoDoLivro = (l) => {
       if (!l) return null;
@@ -2737,7 +2840,7 @@ const API = (() => {
       capas: concluidosMes.flatMap((l) => (l.capas && l.capas.length)
         ? l.capas.map((c) => ({ titulo: c.titulo || l.titulo, autor: l.autor || '', capa: c.capa || '' }))
         : [{ titulo: l.titulo, autor: l.autor || '', capa: l.capa || '' }]),
-      livroDoMes: resumoLivro(livroDoMes),
+      livroDoMes: resumoLivro(livroDoMes), livrosDoMesEmpatados,
       livroMaisTempo, diaRecorde, livrosAtuais, locaisLeitura,
       ritmo: { paginasPorSemana, maiorSequencia },
       comparacao: {
@@ -3072,11 +3175,13 @@ const API = (() => {
 
   // ========== INSIGHTS AVANÇADOS ==========
   async function obterInsightsAvancados() {
-    const livrosRaw = await todos('livros', 'id,genero,nota,status,data_inicio,data_termino');
+    const livrosRaw = await todos('livros', 'id,genero,nota,nota_escrita,nota_historia_conteudo,nota_impacto_pessoal,status,data_inicio,data_termino');
     const livrosMap = {};
     livrosRaw.forEach((l) => {
       livrosMap[l.id] = {
-        genero: _normalizarGenero(l.genero) || 'Sem gênero', nota: Number(l.nota) || 0, status: l.status || '',
+        genero: _normalizarGenero(l.genero) || 'Sem gênero', nota: Number(l.nota) || 0,
+        notaEscrita: _numCriterio(l.nota_escrita), notaHistoriaConteudo: _numCriterio(l.nota_historia_conteudo),
+        notaImpactoPessoal: _numCriterio(l.nota_impacto_pessoal), status: l.status || '',
         dataInicio: l.data_inicio ? parseDataLocal(l.data_inicio) : null, dataTermino: l.data_termino ? parseDataLocal(l.data_termino) : null
       };
     });
@@ -3187,6 +3292,15 @@ const API = (() => {
       genero: g, notaMedia: Math.round((notaGenero[g].soma / notaGenero[g].contagem) * 10) / 10, livros: notaGenero[g].contagem
     })).filter((g) => g.livros >= 2).sort((a, b) => b.notaMedia - a.notaMedia);
 
+    const notaMediaPorCriterio = _CRITERIOS_AVALIACAO.map((c) => {
+      const valores = Object.values(livrosMap).map((l) => l[c.campo]).filter((v) => v !== null);
+      return {
+        criterio: c.rotulo,
+        notaMedia: valores.length ? Math.round((valores.reduce((soma, v) => soma + v, 0) / valores.length) * 10) / 10 : null,
+        livros: valores.length
+      };
+    }).filter((c) => c.livros > 0);
+
     const diasGenero = {};
     Object.keys(livrosMap).forEach((id) => {
       const l = livrosMap[id];
@@ -3233,7 +3347,7 @@ const API = (() => {
 
     return {
       velocidadePorGenero, velocidadePorPeriodo, velocidadePorDuracao, velocidadePorHumor, distribuicaoClima,
-      notaMediaPorHumor, velocidadePorLocal, taxaAbandonoPorGenero, notaMediaPorGenero, diasMediosPorGenero,
+      notaMediaPorHumor, velocidadePorLocal, taxaAbandonoPorGenero, notaMediaPorGenero, notaMediaPorCriterio, diasMediosPorGenero,
       densidadeAnotacoesPorGenero, categoriaAnotacaoMaisComum: categoriaMaisComum, mensagens
     };
   }

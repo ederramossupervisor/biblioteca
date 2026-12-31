@@ -647,6 +647,9 @@ const Estatisticas = (() => {
   renderizarNotas('viz-nota-genero', dados.notaMediaPorGenero, 'genero', 'livros',
     ['livro avaliado', 'livros avaliados'], null,
     'Avalie ao menos 2 livros de um gênero para comparar suas notas.');
+  renderizarNotas('viz-nota-criterios', dados.notaMediaPorCriterio, 'criterio', 'livros',
+    ['livro avaliado', 'livros avaliados'], null,
+    'Avalie escrita, história ou conteúdo e impacto pessoal na ficha de um livro para ver as médias por critério.');
 
   // ----- Locais: ranking de velocidade -----
   (function renderizarLocais() {

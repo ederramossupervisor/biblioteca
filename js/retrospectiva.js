@@ -386,13 +386,31 @@ const Retrospectiva = (() => {
   }
 
   function estrelas(nota) {
-    if (nota === null || nota === undefined || isNaN(nota)) return '';
-    const cheias = Math.round(nota);
-    let html = '<span class="retro-estrelas" aria-label="nota ' + esc(fmt1(nota)) + ' de 5">';
+    if (nota === null || nota === undefined || isNaN(nota) || Number(nota) <= 0) return '';
+    const valor = Math.max(0.5, Math.min(5, Math.round(Number(nota) * 2) / 2));
+    let html = '<span class="retro-estrelas" aria-label="nota ' + esc(fmt1(valor)) + ' de 5">';
     for (let i = 1; i <= 5; i++) {
-      html += '<span class="' + (i <= cheias ? 'retro-estrela-cheia' : 'retro-estrela-vazia') + '">★</span>';
+      const classe = valor >= i ? 'retro-estrela-cheia'
+        : (valor >= i - 0.5 ? 'retro-estrela-meia' : 'retro-estrela-vazia');
+      html += '<span class="' + classe + '">★</span>';
     }
     return html + '</span>';
+  }
+  function textoEstrelas(nota) {
+    if (typeof AvaliacaoLivro !== 'undefined') return AvaliacaoLivro.textoEstrelas(nota);
+    const valor = Math.max(0, Math.min(5, Math.round(Number(nota) * 2) / 2 || 0));
+    const cheias = Math.floor(valor);
+    const meia = valor - cheias >= 0.5;
+    return '★'.repeat(cheias) + (meia ? '½' : '') + '☆'.repeat(Math.max(0, 5 - cheias - (meia ? 1 : 0)));
+  }
+  function criteriosTexto(livro) {
+    if (!livro || typeof AvaliacaoLivro === 'undefined') return '';
+    return AvaliacaoLivro.resumoCriterios(livro);
+  }
+  function empateTexto(empatados, escolhido) {
+    const outros = (empatados || []).filter((l) => limpo(l.titulo) !== limpo(escolhido && escolhido.titulo));
+    if (!outros.length) return '';
+    return 'Empate na nota com: ' + outros.map((l) => limpo(l.titulo)).join(', ');
   }
 
   function capaHtml(item, classe) {
@@ -1215,6 +1233,8 @@ const Retrospectiva = (() => {
       estrelas(livroDoAno.nota) +
       (livroDoAno.nota !== null && livroDoAno.nota !== undefined
         ? '<span class="retro-livro-ano-nota">nota ' + esc(fmt1(livroDoAno.nota)) + ' de 5</span>' : '') +
+      (criteriosTexto(livroDoAno) ? '<span class="retro-livro-ano-nota">' + esc(criteriosTexto(livroDoAno)) + '</span>' : '') +
+      (empateTexto(resumo.livrosDoAnoEmpatados, livroDoAno) ? '<span class="retro-livro-ano-nota">' + esc(empateTexto(resumo.livrosDoAnoEmpatados, livroDoAno)) + '</span>' : '') +
       '</div></section>';
   }
 
@@ -1862,10 +1882,11 @@ const Retrospectiva = (() => {
   function cenaLivroDoAno(ctx, resumo, local, contexto) {
     const livro = resumo.livroDoAno;
     const linhas = [];
-    if (livro.nota !== null && livro.nota !== undefined && !isNaN(livro.nota)) {
-      const cheias = Math.max(0, Math.min(5, Math.round(livro.nota)));
-      linhas.push('★'.repeat(cheias) + '☆'.repeat(5 - cheias) + '  nota ' + fmt1(livro.nota) + ' de 5');
+    if (livro.nota !== null && livro.nota !== undefined && !isNaN(livro.nota) && Number(livro.nota) > 0) {
+      linhas.push(textoEstrelas(livro.nota) + '  nota ' + fmt1(livro.nota) + ' de 5');
     }
+    if (criteriosTexto(livro)) linhas.push(criteriosTexto(livro));
+    if (empateTexto(resumo.livrosDoAnoEmpatados, livro)) linhas.push(empateTexto(resumo.livrosDoAnoEmpatados, livro));
     if (livro.numPag > 0) linhas.push(fmt(livro.numPag) + ' páginas');
     cenaLivro(ctx, 'Livro do ano', livro, linhas, local, contexto);
   }
@@ -3108,10 +3129,11 @@ const Retrospectiva = (() => {
   function cenaLivroDoMes(ctx, resumo, local, contexto) {
     const livro = resumo.livroDoMes;
     const linhas = [];
-    if (livro.nota !== null && livro.nota !== undefined && !isNaN(livro.nota)) {
-      const cheias = Math.max(0, Math.min(5, Math.round(livro.nota)));
-      linhas.push('★'.repeat(cheias) + '☆'.repeat(5 - cheias) + '  nota ' + fmt1(livro.nota) + ' de 5');
+    if (livro.nota !== null && livro.nota !== undefined && !isNaN(livro.nota) && Number(livro.nota) > 0) {
+      linhas.push(textoEstrelas(livro.nota) + '  nota ' + fmt1(livro.nota) + ' de 5');
     }
+    if (criteriosTexto(livro)) linhas.push(criteriosTexto(livro));
+    if (empateTexto(resumo.livrosDoMesEmpatados, livro)) linhas.push(empateTexto(resumo.livrosDoMesEmpatados, livro));
     if (livro.numPag > 0) linhas.push(fmt(livro.numPag) + ' páginas');
     cenaLivro(ctx, 'Livro do mês', livro, linhas, local, contexto);
   }

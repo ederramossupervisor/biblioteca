@@ -271,7 +271,7 @@ const CirculoPagina = (() => {
       ? citacoes.map((c) => `<div class="cp-evento"><div class="fst-italic">“${esc(c.trecho)}”</div><div class="small text-muted">${esc(c.livro || '')}${c.pagina ? ', pág. ' + esc(c.pagina) : ''} · ${esc(c.nome_app)}${c.voce ? ' (você)' : ''}</div></div>`).join('')
       : vazio('Nenhuma citação compartilhada ainda.');
     const notasHtml = (notas || []).length
-      ? notas.map((n) => `<div class="small py-1">${'⭐'.repeat(n.nota)} <b>${esc(n.titulo)}</b>${n.autor ? ` — ${esc(n.autor)}` : ''} <span class="text-muted">· ${esc(n.nome_app)}${n.voce ? ' (você)' : ''}</span></div>`).join('')
+      ? notas.map((n) => `<div class="small py-1">${typeof AvaliacaoLivro !== 'undefined' ? AvaliacaoLivro.textoEstrelas(n.nota) + ' ' + AvaliacaoLivro.formatar(n.nota) : n.nota} <b>${esc(n.titulo)}</b>${n.autor ? ` — ${esc(n.autor)}` : ''} <span class="text-muted">· ${esc(n.nome_app)}${n.voce ? ' (você)' : ''}</span></div>`).join('')
       : vazio('Nenhuma nota compartilhada ainda.');
 
     box.innerHTML = secao('💌 Recados e recomendações', (recebidos || vazio('Nenhum recado recebido.')) + (enviados ? `<div class="mt-2 small fw-bold">Enviados</div>${enviados}` : '') + form)

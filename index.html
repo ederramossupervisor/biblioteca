@@ -40,6 +40,7 @@
   <link rel="stylesheet" href="css/leitor.css"> 
   <link rel="stylesheet" href="css/dashboard.css">
   <link rel="stylesheet" href="css/biblioteca.css">
+  <link rel="stylesheet" href="css/avaliacao.css">
   <link rel="stylesheet" href="css/auditoria.css">
   <link rel="stylesheet" href="css/estatisticas.css">
   <link rel="stylesheet" href="css/metas.css">
@@ -784,14 +785,36 @@
                     <label for="observacoes" class="form-label">Observações</label>
                     <textarea id="observacoes" class="form-control" rows="3"></textarea>
                   </div>
-                  <div class="mb-3">
-                    <label for="nota" class="form-label">Nota (0-5)</label>
-                    <!-- A nota agora é um campo hidden + estrelas gerado via JS -->
+                  <fieldset class="avaliacao-painel" id="avaliacao-formulario">
+                    <legend class="form-label fw-bold">Avaliação</legend>
+                    <p class="avaliacao-ajuda">Toque na metade esquerda de uma estrela para meia nota. Toque de novo no mesmo valor para limpar. A nota geral é manual; os critérios são opcionais.</p>
                     <input type="hidden" id="nota-hidden" value="0">
-                    <div id="nota-estrelas-container" class="d-flex align-items-center gap-1 mt-1">
-                      <!-- Preenchido pelo JavaScript -->
+                    <div class="avaliacao-linha avaliacao-geral">
+                      <span class="avaliacao-rotulo">Nota geral</span>
+                      <div id="nota-estrelas-container"><!-- Preenchido pelo JavaScript --></div>
+                      <span class="avaliacao-valor" id="nota-ancora">Sem nota</span>
                     </div>
-                  </div>
+                    <div class="avaliacao-criterios-titulo">Critérios opcionais</div>
+                    <div class="avaliacao-linha">
+                      <span class="avaliacao-rotulo">Escrita</span>
+                      <div id="nota-escrita-container"></div>
+                      <span class="avaliacao-valor" data-criterio-valor="notaEscrita">Não avaliado</span>
+                    </div>
+                    <div class="avaliacao-linha">
+                      <span class="avaliacao-rotulo">História ou conteúdo</span>
+                      <div id="nota-historia-conteudo-container"></div>
+                      <span class="avaliacao-valor" data-criterio-valor="notaHistoriaConteudo">Não avaliado</span>
+                    </div>
+                    <div class="avaliacao-linha">
+                      <span class="avaliacao-rotulo">Impacto pessoal</span>
+                      <div id="nota-impacto-pessoal-container"></div>
+                      <span class="avaliacao-valor" data-criterio-valor="notaImpactoPessoal">Não avaliado</span>
+                    </div>
+                    <div class="avaliacao-sugestao" id="avaliacao-sugestao" hidden>
+                      <span id="avaliacao-sugestao-texto"></span>
+                      <button type="button" class="btn btn-sm btn-outline-primary" id="btn-usar-media-criterios">Usar média como nota geral</button>
+                    </div>
+                  </fieldset>
                   <div class="mt-3 form-check">
                     <input class="form-check-input" type="checkbox" id="favorito">
                     <label class="form-check-label" for="favorito">Favorito</label>
@@ -1282,6 +1305,10 @@
                 <section class="viz-painel">
                   <header><h6><i class="fas fa-star"></i>Nota média por gênero</h6><p>Suas avaliações médias (escala de 0 a 5)</p></header>
                   <div class="viz" id="viz-nota-genero"></div>
+                </section>
+                <section class="viz-painel">
+                  <header><h6><i class="fas fa-star-half-stroke"></i>Média por critério</h6><p>Escrita, história ou conteúdo e impacto pessoal (critérios vazios não entram)</p></header>
+                  <div class="viz" id="viz-nota-criterios"></div>
                 </section>
                 <section class="viz-painel">
                   <header><h6><i class="fas fa-calendar-days"></i>Dias médios por gênero</h6><p>Tempo médio do início ao fim — menor é mais rápido</p></header>
@@ -2414,6 +2441,7 @@
   <script src="https://unpkg.com/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
   <script src="js/supabase-client.js"></script>
   <script src="js/util.js"></script>
+  <script src="js/avaliacao.js"></script>
   <script src="js/bingo-dados.js"></script>
   <script src="js/seletor-icones.js"></script>
   <script src="js/api.js"></script>

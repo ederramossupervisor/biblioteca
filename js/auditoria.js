@@ -176,9 +176,9 @@ const AuditoriaCatalogacao = (() => {
         add('paginas-lidas-excedem', 'alta', l,
           `${num(l.paginas_lidas)} páginas lidas num livro de ${paginas}.`);
       }
-      if (l.nota !== null && l.nota !== undefined && l.nota !== '' && status !== 'Finalizado') {
+      if (l.nota !== null && l.nota !== undefined && l.nota !== '' && Number(l.nota) > 0 && status !== 'Finalizado') {
         add('nota-nao-finalizado', 'info', l,
-          `Nota ${l.nota} registrada com status “${status || '—'}” (só conferindo).`);
+          `Nota ${String(l.nota).replace('.', ',')} registrada com status “${status || '—'}” (só conferindo).`);
       }
       const volNum = num(l.volume_numero), volTotal = num(l.volume_total);
       if ((volNum > 0) !== (volTotal > 0)) {

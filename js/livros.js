@@ -8,7 +8,8 @@ const Livros = (() => {
   // Só envia a catalogação na edição se ela foi carregada do banco; senão
   // os campos em branco apagariam procedência já registrada no painel.
   let catalogacaoCarregada = false;
-  let notaSelecionada = 0; // valor da nota em estrelas (0 a 5)
+  let notaSelecionada = 0; // nota geral manual: 0 = sem nota; 0,5–5 em meias estrelas
+  let criteriosSelecionados = { notaEscrita: null, notaHistoriaConteudo: null, notaImpactoPessoal: null };
 
   function init() {
     if (!form) {
@@ -36,53 +37,79 @@ const Livros = (() => {
     console.log('✅ Módulo Livros pronto.');
   }
 
-  /* ========== ESTRELAS NO FORMULÁRIO ========== */
-  function prepararEstrelasFormulario() {
-    const notaInput = document.getElementById('nota-hidden');
-    if (!notaInput) return;
-    // Esconde o input original (agora não será mais usado diretamente)
-    const container = document.getElementById('nota-estrelas-container');
-    if (!container) return;
-    container.innerHTML = gerarEstrelasHTML(0, true);
+  /* ========== AVALIAÇÃO NO FORMULÁRIO ========== */
+  const CONTAINERS_CRITERIOS = {
+    notaEscrita: 'nota-escrita-container',
+    notaHistoriaConteudo: 'nota-historia-conteudo-container',
+    notaImpactoPessoal: 'nota-impacto-pessoal-container'
+  };
 
-    container.addEventListener('click', (e) => {
-      const star = e.target.closest('.estrela-editavel');
-      if (!star) return;
-      const valor = parseInt(star.dataset.valor);
-      notaSelecionada = valor;
-      atualizarEstrelasVisual(container, valor);
+  function prepararEstrelasFormulario() {
+    const painel = document.getElementById('avaliacao-formulario');
+    if (!painel) return;
+    painel.addEventListener('click', (e) => {
+      const botao = e.target.closest('.avaliacao-metade');
+      if (!botao) return;
+      e.preventDefault();
+      const campo = botao.dataset.campoAvaliacao;
+      const valor = Number(botao.dataset.valorEstrela);
+      if (campo === 'nota') {
+        notaSelecionada = notaSelecionada === valor ? 0 : valor;
+      } else if (Object.prototype.hasOwnProperty.call(criteriosSelecionados, campo)) {
+        criteriosSelecionados[campo] = criteriosSelecionados[campo] === valor ? null : valor;
+      }
+      atualizarAvaliacaoFormulario();
     });
+    document.getElementById('btn-usar-media-criterios')?.addEventListener('click', () => {
+      const sugestao = AvaliacaoLivro.sugestaoNotaGeral(criteriosSelecionados);
+      if (sugestao !== null) {
+        notaSelecionada = sugestao;
+        atualizarAvaliacaoFormulario();
+      }
+    });
+    atualizarAvaliacaoFormulario();
   }
 
-  function gerarEstrelasHTML(valor, editavel = false) {
-    let html = '';
-    for (let i = 1; i <= 5; i++) {
-      const preenchida = i <= valor;
-      const classe = preenchida ? 'fas fa-star' : 'far fa-star';
-      if (editavel) {
-        html += `<i class="${classe} estrela-editavel" data-valor="${i}" style="cursor:pointer; color:#B8934B; font-size:1.2rem;"></i>`;
-      } else {
-        html += `<i class="${classe}" style="color:#B8934B; font-size:1.2rem;"></i>`;
+  function atualizarAvaliacaoFormulario() {
+    const containerNota = document.getElementById('nota-estrelas-container');
+    if (containerNota) {
+      containerNota.innerHTML = AvaliacaoLivro.html(notaSelecionada || null, {
+        editavel: true, campo: 'nota', rotulo: 'Nota geral'
+      });
+    }
+    const hidden = document.getElementById('nota-hidden');
+    if (hidden) hidden.value = notaSelecionada;
+    const ancora = document.getElementById('nota-ancora');
+    if (ancora) {
+      ancora.textContent = notaSelecionada
+        ? `${AvaliacaoLivro.formatar(notaSelecionada)} de 5 — ${AvaliacaoLivro.ancora(notaSelecionada)}`
+        : 'Sem nota';
+    }
+    AvaliacaoLivro.CRITERIOS.forEach((criterio) => {
+      const container = document.getElementById(CONTAINERS_CRITERIOS[criterio.campo]);
+      const valor = criteriosSelecionados[criterio.campo];
+      if (container) {
+        container.innerHTML = AvaliacaoLivro.html(valor, {
+          editavel: true, campo: criterio.campo, rotulo: criterio.rotulo
+        });
+      }
+      const texto = document.querySelector(`[data-criterio-valor="${criterio.campo}"]`);
+      if (texto) {
+        texto.textContent = valor === null
+          ? 'Não avaliado'
+          : `${AvaliacaoLivro.formatar(valor)} de 5 — ${AvaliacaoLivro.ancora(valor)}`;
+      }
+    });
+    const media = AvaliacaoLivro.mediaCriterios(criteriosSelecionados);
+    const sugestaoBox = document.getElementById('avaliacao-sugestao');
+    const sugestaoTexto = document.getElementById('avaliacao-sugestao-texto');
+    if (sugestaoBox && sugestaoTexto) {
+      sugestaoBox.hidden = media === null;
+      if (media !== null) {
+        const sugestao = AvaliacaoLivro.sugestaoNotaGeral(criteriosSelecionados);
+        sugestaoTexto.textContent = `Média dos critérios preenchidos: ${media.toFixed(1).replace('.', ',')} (sugestão: ${AvaliacaoLivro.formatar(sugestao)}). A nota geral não muda sozinha.`;
       }
     }
-    return html;
-  }
-
-  function atualizarEstrelasVisual(container, valor) {
-    const estrelas = container.querySelectorAll('.estrela-editavel');
-    estrelas.forEach((estrela, index) => {
-      const i = index + 1;
-      if (i <= valor) {
-        estrela.className = 'fas fa-star estrela-editavel';
-      } else {
-        estrela.className = 'far fa-star estrela-editavel';
-      }
-      estrela.style.color = '#B8934B';
-      estrela.style.cursor = 'pointer';
-      estrela.style.fontSize = '1.2rem';
-    });
-    const hidden = document.getElementById('nota-hidden');
-    if (hidden) hidden.value = valor;
   }
 
   /* ========== PREENCHIMENTO DO FORMULÁRIO ========== */
@@ -104,11 +131,13 @@ const Livros = (() => {
     // A nota já é guardada em estrelas (0 a 5). Só valores acima de 5 (formato antigo, 0-10)
     // são convertidos; antes toda nota era dividida por 2, o que reduzia a nota a cada edição.
     const notaOriginal = Number(livro.Nota) || 0;
+    // Legado 0–10 (>5) converte para a meia estrela correspondente
+    // (9 -> 4,5); nota atual 0–5 preserva a meia estrela.
     notaSelecionada = notaOriginal > 5
-      ? Math.min(5, Math.round(notaOriginal / 2))
-      : Math.max(0, Math.round(notaOriginal));
-    const container = document.getElementById('nota-estrelas-container');
-    if (container) atualizarEstrelasVisual(container, notaSelecionada);
+      ? (AvaliacaoLivro.normalizar(notaOriginal / 2) || 0)
+      : (AvaliacaoLivro.normalizar(notaOriginal) || 0);
+    criteriosSelecionados = AvaliacaoLivro.valoresCriterios(livro);
+    atualizarAvaliacaoFormulario();
     // Preço e Tags removidos
     document.getElementById('observacoes').value = livro.Observações || '';
     document.getElementById('urlCapa').value = livro.URLCapa || livro.ImagemCapa || '';
@@ -216,7 +245,10 @@ const Livros = (() => {
       genero: document.getElementById('genero').value,
       subgenero: document.getElementById('subgenero').value,
       status: document.getElementById('status').value,
-      nota: notaSelecionada,   // valor de 0 a 5
+      nota: notaSelecionada,   // nota geral manual: 0 = sem nota; 0,5–5
+      notaEscrita: criteriosSelecionados.notaEscrita,
+      notaHistoriaConteudo: criteriosSelecionados.notaHistoriaConteudo,
+      notaImpactoPessoal: criteriosSelecionados.notaImpactoPessoal,
       favorito: document.getElementById('favorito').checked,
       observacoes: document.getElementById('observacoes').value,
       urlCapa: Util.converterLinkDrive(urlCapa.value),
@@ -298,8 +330,8 @@ const Livros = (() => {
     form.classList.remove('was-validated');
     coverPreview.innerHTML = '<span class="text-muted">Pré-visualização</span>';
     notaSelecionada = 0;
-    const container = document.getElementById('nota-estrelas-container');
-    if (container) atualizarEstrelasVisual(container, 0);
+    criteriosSelecionados = { notaEscrita: null, notaHistoriaConteudo: null, notaImpactoPessoal: null };
+    atualizarAvaliacaoFormulario();
   }
 
   function cancelarEdicao() {

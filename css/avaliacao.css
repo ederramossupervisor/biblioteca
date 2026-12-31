@@ -1,0 +1,99 @@
+/* Avaliação em meias estrelas + critérios opcionais */
+.avaliacao-estrelas {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  color: #c08a2d;
+}
+.avaliacao-estrela {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 24px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.avaliacao-estrela > i {
+  pointer-events: none;
+  font-size: 1.18rem;
+  line-height: 1;
+}
+.avaliacao-metade {
+  position: absolute;
+  top: 0;
+  width: 50%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  z-index: 1;
+}
+.avaliacao-metade-esquerda { left: 0; border-radius: 8px 0 0 8px; }
+.avaliacao-metade-direita { right: 0; border-radius: 0 8px 8px 0; }
+.avaliacao-metade:hover { background: rgba(192, 138, 45, .14); }
+.avaliacao-metade:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: -2px;
+  z-index: 2;
+}
+.avaliacao-estrelas-compactas { width: 100%; max-width: 168px; }
+.avaliacao-estrelas-compactas .avaliacao-estrela {
+  min-width: 0;
+  height: 32px;
+}
+.avaliacao-estrelas-compactas .avaliacao-estrela > i { font-size: .95rem; }
+.livro-card-lista .avaliacao-estrelas-compactas { max-width: 180px; }
+.livro-card-lista .avaliacao-estrelas-compactas .avaliacao-estrela { height: 36px; }
+
+.avaliacao-painel {
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  padding: .8rem;
+  margin-bottom: 1rem;
+  background: var(--bg-secondary);
+}
+.avaliacao-linha {
+  display: grid;
+  grid-template-columns: minmax(118px, 1fr) auto;
+  align-items: center;
+  gap: .35rem .75rem;
+  padding: .35rem 0;
+}
+.avaliacao-linha + .avaliacao-linha { border-top: 1px solid var(--border-color); }
+.avaliacao-rotulo { font-weight: 700; color: var(--text-primary); }
+.avaliacao-valor {
+  grid-column: 1 / -1;
+  color: var(--text-secondary);
+  font-size: .86rem;
+  margin-top: -.35rem;
+}
+.avaliacao-geral .avaliacao-rotulo { font-size: 1rem; }
+.avaliacao-criterios-titulo {
+  margin: .65rem 0 .15rem;
+  color: var(--text-secondary);
+  font-size: .82rem;
+  font-weight: 800;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.avaliacao-sugestao {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  flex-wrap: wrap;
+  margin-top: .65rem;
+  color: var(--text-secondary);
+  font-size: .88rem;
+}
+.avaliacao-sugestao button { min-height: 40px; }
+.avaliacao-ajuda { color: var(--text-secondary); font-size: .84rem; }
+
+@media (max-width: 420px) {
+  .avaliacao-estrelas-compactas .avaliacao-estrela { height: 30px; }
+  .avaliacao-estrelas-compactas .avaliacao-estrela > i { font-size: .82rem; }
+  .avaliacao-linha { grid-template-columns: minmax(104px, 1fr) auto; }
+  .avaliacao-painel { padding: .65rem; }
+}

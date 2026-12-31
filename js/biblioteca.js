@@ -291,36 +291,100 @@ const Biblioteca = (() => {
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
-  // Renderiza estrelas (1 a 5). Editáveis são botões de verdade: foco,
-  // teclado e toque funcionam sem abrir o modal do card.
+  // Estrelas em meias notas: cada metade é um botão real (toque/teclado),
+  // sem abrir o modal do card. Clicar no valor atual limpa a avaliação.
   function renderizarEstrelas(nota, livroID, editavel = false) {
-    const notaNum = Math.max(0, Math.min(5, Math.round(Number(nota)) || 0));
-    let html = `<span class="estrelas-container" role="group" aria-label="Nota: ${notaNum} de 5 estrelas">`;
-    for (let i = 1; i <= 5; i++) {
-      const classe = i <= notaNum ? 'fas fa-star' : 'far fa-star';
-      if (editavel) {
-        const acao = i === notaNum ? 'Remover a nota' : `Avaliar com ${i} ${i === 1 ? 'estrela' : 'estrelas'}`;
-        html += `<button type="button" class="estrela-editavel" data-estrela="${i}" data-livro="${escaparAtributo(livroID)}" aria-label="${acao}" aria-pressed="${i === notaNum}" title="${acao}"><i class="${classe}" aria-hidden="true"></i></button>`;
-      } else {
-        html += `<span class="estrela-fixa" aria-hidden="true"><i class="${classe}"></i></span>`;
-      }
-    }
-    html += '</span>';
-    return html;
+    return AvaliacaoLivro.html(nota, {
+      editavel, compacto: true, campo: 'nota', rotulo: 'Nota geral', livroID
+    });
   }
 
-  async function atualizarNota(livroID, novaNota) {
+  const PROPRIEDADES_AVALIACAO = {
+    nota: 'Nota', notaEscrita: 'NotaEscrita',
+    notaHistoriaConteudo: 'NotaHistoriaConteudo', notaImpactoPessoal: 'NotaImpactoPessoal'
+  };
+  async function atualizarAvaliacao(livroID, campo, novoValor) {
+    const livro = livros.find(l => String(l.ID) === String(livroID));
+    const propriedade = PROPRIEDADES_AVALIACAO[campo];
+    const anterior = livro && propriedade ? livro[propriedade] : undefined;
+    if (livro && propriedade) livro[propriedade] = novoValor;
     try {
-      await API.enviar({ acao: 'updateBook', id: livroID, book: { nota: novaNota } });
-      // Atualiza o cache local
-      const livro = livros.find(l => String(l.ID) === String(livroID));
-      if (livro) livro.Nota = novaNota;
-      Util.toast('Nota atualizada!', 'success');
+      const resposta = await API.enviar({ acao: 'updateBook', id: livroID, book: { [campo]: novoValor } });
+      if (resposta && resposta.erro) throw new Error(resposta.erro);
+      Util.toast(campo === 'nota' ? 'Nota atualizada!' : 'Critério atualizado!', 'success');
+      return true;
     } catch (e) {
-      Util.toast('Erro ao salvar nota', 'danger');
+      if (livro && propriedade) livro[propriedade] = anterior;
+      Util.toast('Erro ao salvar avaliação', 'danger');
+      return false;
     }
   }
+  async function atualizarNota(livroID, novaNota) {
+    return atualizarAvaliacao(livroID, 'nota', novaNota);
+  }
+  function valorAtualAvaliacao(livro, campo) {
+    const propriedade = PROPRIEDADES_AVALIACAO[campo];
+    return AvaliacaoLivro.normalizar(livro && propriedade ? livro[propriedade] : null);
+  }
+  function proximoValorAvaliacao(livro, campo, valorClicado) {
+    const atual = valorAtualAvaliacao(livro, campo);
+    if (atual === valorClicado) return campo === 'nota' ? 0 : null;
+    return valorClicado;
+  }
 
+  function painelAvaliacaoHTML(livro) {
+    const nota = AvaliacaoLivro.normalizar(livro.Nota);
+    const criterios = AvaliacaoLivro.valoresCriterios(livro);
+    const media = AvaliacaoLivro.mediaCriterios(criterios);
+    const sugestao = AvaliacaoLivro.sugestaoNotaGeral(criterios);
+    return `
+      <div class="avaliacao-painel" id="avaliacao-ficha">
+        <div class="avaliacao-linha avaliacao-geral">
+          <span class="avaliacao-rotulo">Nota geral</span>
+          <div>${AvaliacaoLivro.html(nota, { editavel: true, campo: 'nota', rotulo: 'Nota geral', livroID: livro.ID })}</div>
+          <span class="avaliacao-valor">${nota === null ? 'Sem nota' : `${AvaliacaoLivro.formatar(nota)} de 5 — ${AvaliacaoLivro.ancora(nota)}`}</span>
+        </div>
+        <div class="avaliacao-criterios-titulo">Critérios opcionais</div>
+        ${AvaliacaoLivro.CRITERIOS.map((criterio) => {
+          const valor = criterios[criterio.campo];
+          return `<div class="avaliacao-linha">
+            <span class="avaliacao-rotulo">${criterio.rotulo}</span>
+            <div>${AvaliacaoLivro.html(valor, { editavel: true, campo: criterio.campo, rotulo: criterio.rotulo, livroID: livro.ID })}</div>
+            <span class="avaliacao-valor">${valor === null ? 'Não avaliado' : `${AvaliacaoLivro.formatar(valor)} de 5 — ${AvaliacaoLivro.ancora(valor)}`}</span>
+          </div>`;
+        }).join('')}
+        ${media !== null ? `<div class="avaliacao-sugestao">
+          <span>Média dos critérios preenchidos: ${media.toFixed(1).replace('.', ',')} (sugestão: ${AvaliacaoLivro.formatar(sugestao)}). A nota geral não muda sozinha.</span>
+          <button type="button" class="btn btn-sm btn-outline-primary" id="btn-usar-media-criterios-ficha">Usar média como nota geral</button>
+        </div>` : '<div class="avaliacao-ajuda mt-2">Toque na metade esquerda de uma estrela para meia nota; toque de novo no mesmo valor para limpar.</div>'}
+      </div>`;
+  }
+  function ligarPainelAvaliacao(livro) {
+    const painel = document.getElementById('avaliacao-ficha');
+    if (!painel) return;
+    painel.querySelectorAll('.avaliacao-metade').forEach(botao => {
+      botao.addEventListener('click', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const campo = botao.dataset.campoAvaliacao;
+        const valor = Number(botao.dataset.valorEstrela);
+        const novoValor = proximoValorAvaliacao(livro, campo, valor);
+        await atualizarAvaliacao(livro.ID, campo, novoValor);
+        painel.outerHTML = painelAvaliacaoHTML(livro);
+        ligarPainelAvaliacao(livro);
+        aplicarFiltros();
+      });
+      botao.addEventListener('keydown', e => e.stopPropagation());
+    });
+    painel.querySelector('#btn-usar-media-criterios-ficha')?.addEventListener('click', async () => {
+      const sugestao = AvaliacaoLivro.sugestaoNotaGeral(livro);
+      if (sugestao === null) return;
+      await atualizarAvaliacao(livro.ID, 'nota', sugestao);
+      painel.outerHTML = painelAvaliacaoHTML(livro);
+      ligarPainelAvaliacao(livro);
+      aplicarFiltros();
+    });
+  }
 
   function volumesDaObra(livro) {
     if (!livro.Obra) return [];
@@ -450,30 +514,28 @@ const Biblioteca = (() => {
       .map(livro => visualizacao === 'lista' ? cardListaHTML(livro) : cardGradeHTML(livro))
       .join('');
 
-    // Estrelas: avaliar sem abrir o modal.
-    grid.querySelectorAll('.estrela-editavel').forEach(estrela => {
-      estrela.addEventListener('click', async (e) => {
+    // Estrelas: avaliar sem abrir o modal (metade esquerda = meia nota).
+    grid.querySelectorAll('.avaliacao-metade').forEach(botao => {
+      botao.addEventListener('click', async (e) => {
         e.preventDefault();
         e.stopPropagation();
-        const livroID = estrela.dataset.livro;
-        const estrelaClicada = parseInt(estrela.dataset.estrela, 10);
+        const livroID = botao.dataset.livro;
         const livro = livros.find(l => String(l.ID) === String(livroID));
-        const notaAtual = Math.round(Number(livro?.Nota)) || 0;
-        const novaNota = (estrelaClicada === notaAtual) ? 0 : estrelaClicada;
-        await atualizarNota(livroID, novaNota);
+        const valor = Number(botao.dataset.valorEstrela);
+        await atualizarNota(livroID, proximoValorAvaliacao(livro, 'nota', valor));
         aplicarFiltros();
       });
-      estrela.addEventListener('keydown', e => e.stopPropagation());
+      botao.addEventListener('keydown', e => e.stopPropagation());
     });
 
     // Card inteiro abre o modal, inclusive pelo teclado.
     grid.querySelectorAll('.livro-card').forEach(card => {
       card.addEventListener('click', (e) => {
-        if (e.target.closest('.estrela-editavel')) return;
+        if (e.target.closest('.avaliacao-metade')) return;
         abrirModal(card.dataset.id);
       });
       card.addEventListener('keydown', (e) => {
-        if (e.target.closest('.estrela-editavel')) return;
+        if (e.target.closest('.avaliacao-metade')) return;
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           abrirModal(card.dataset.id);
@@ -498,7 +560,7 @@ const Biblioteca = (() => {
         <div class="col-md-8">
           <h4>${Util.escapeHTML(livro.Título)}</h4>
           <p class="text-muted">${Util.escapeHTML(livro.Autor) || 'Autor desconhecido'}</p>
-          <div class="mb-2">${renderizarEstrelas(livro.Nota, livro.ID, true)}</div>
+          ${painelAvaliacaoHTML(livro)}
           <table class="table table-sm">
             <tr><td><strong>Status</strong></td><td><span class="badge ${getStatusBadgeClass(livro.Status)}">${Util.escapeHTML(livro.Status)}</span></td></tr>
             <tr><td><strong>Editora</strong></td><td>${Util.escapeHTML(livro.Editora) || '-'}</td></tr>
@@ -531,19 +593,7 @@ const Biblioteca = (() => {
     modal.show();
     carregarPainelCatalogacao(livro);
 
-    // Eventos das estrelas no modal
-    document.querySelectorAll('#modal-conteudo .estrela-editavel').forEach(estrela => {
-      estrela.addEventListener('click', async (e) => {
-        const livroID = estrela.dataset.livro;
-        const estrelaClicada = parseInt(estrela.dataset.estrela);
-        const livro = livros.find(l => l.ID === livroID);
-        const notaAtual = Math.round(Number(livro?.Nota)) || 0;
-        const novaNota = (estrelaClicada === notaAtual) ? 0 : estrelaClicada;
-        await atualizarNota(livroID, novaNota);
-        // Atualiza a exibição no modal sem fechá-lo
-        abrirModal(livroID);
-      });
-    });
+    ligarPainelAvaliacao(livro);
 
     document.querySelector('.btn-editar-livro').addEventListener('click', () => {
       modal.hide();
@@ -583,6 +633,30 @@ const Biblioteca = (() => {
     return (valor === null || valor === undefined || valor === '')
       ? '' : `<div><strong>${rotulo}:</strong> ${escCat(valor)}</div>`;
   }
+  function notaTexto(valor) {
+    const nota = AvaliacaoLivro.normalizar(valor);
+    return nota === null ? '' : `${AvaliacaoLivro.textoEstrelas(nota)} ${AvaliacaoLivro.formatar(nota)} de 5 — ${AvaliacaoLivro.ancora(nota)}`;
+  }
+  function criteriosTexto(registro) {
+    return AvaliacaoLivro.resumoCriterios(registro || {});
+  }
+  function camposCriterios(prefixo, registro) {
+    const valores = AvaliacaoLivro.valoresCriterios(registro || {});
+    return AvaliacaoLivro.CRITERIOS.map((criterio) => `
+      <div class="col-6 col-md-4"><label class="form-label small">${criterio.rotulo} (opcional)</label>
+        <input type="number" min="0.5" max="5" step="0.5" class="form-control form-control-sm ${prefixo}-${criterio.campo}"
+          value="${valores[criterio.campo] === null ? '' : valores[criterio.campo]}" placeholder="0,5–5"></div>`).join('');
+  }
+  function lerCriterios(raiz, prefixo, somentePreenchidos = false) {
+    const criterios = {};
+    AvaliacaoLivro.CRITERIOS.forEach((criterio) => {
+      const el = raiz ? raiz.querySelector(`.${prefixo}-${criterio.campo}`) : null;
+      const valor = el ? el.value : '';
+      if (!somentePreenchidos || valor !== '') criterios[criterio.campo] = valor;
+    });
+    return criterios;
+  }
+
   function coautoresTexto(coautores) {
     if (!Array.isArray(coautores) || !coautores.length) return '';
     return coautores.map(c => c.funcao ? `${c.nome} (${c.funcao})` : c.nome).join('; ');
@@ -1002,7 +1076,7 @@ const Biblioteca = (() => {
                 <div class="text-muted">
                   ${c.pagina_inicial != null || c.pagina_final != null ? `págs. ${escCat(c.pagina_inicial ?? '?')}–${escCat(c.pagina_final ?? '?')} · ` : ''}
                   ${c.data_leitura ? 'lido em ' + formatarData(c.data_leitura) + ' · ' : ''}
-                  ${c.nota != null ? 'nota ' + escCat(c.nota) + ' · ' : ''}
+                  ${c.nota != null && Number(c.nota) > 0 ? 'nota ' + escCat(notaTexto(c.nota)) + ' · ' : ''}
                   ${escCat(c.observacao || '')}
                 </div>
               </div>
@@ -1034,12 +1108,12 @@ const Biblioteca = (() => {
             ${linhaCat('Início', l.data_inicio ? formatarData(l.data_inicio) : '')}
             ${linhaCat('Término', l.data_termino ? formatarData(l.data_termino) : '')}
             ${linhaCat('Páginas lidas no ciclo', l.paginas_lidas)}
-            ${linhaCat('Nota', l.nota)}${linhaCat('Avaliação', l.avaliacao)}
+            ${linhaCat('Nota geral', notaTexto(l.nota))}${linhaCat('Critérios', criteriosTexto(l))}${linhaCat('Avaliação', l.avaliacao)}
             ${fiel ? `<div><strong>Progresso fiel:</strong> ${escCat(fiel)}</div>` : ''}
             ${evs.length ? `<div class="mt-2"><strong>Linha do tempo</strong>
               <ul class="list-unstyled mb-0 mt-1">
               ${evs.map(ev => `<li class="d-flex justify-content-between align-items-start gap-2 border-top py-1">
-                <span>${ev.data ? formatarData(ev.data) : 'sem data'} — <strong>${escCat(ROTULOS_EVENTO[ev.tipo] || ev.tipo)}</strong>${ev.motivo ? ' · motivo: ' + escCat(ev.motivo) : ''}${ev.nota != null ? ' · nota ' + escCat(ev.nota) : ''}${ev.observacao ? ' · ' + escCat(ev.observacao) : ''}</span>
+                <span>${ev.data ? formatarData(ev.data) : 'sem data'} — <strong>${escCat(ROTULOS_EVENTO[ev.tipo] || ev.tipo)}</strong>${ev.motivo ? ' · motivo: ' + escCat(ev.motivo) : ''}${ev.nota != null && Number(ev.nota) > 0 ? ' · nota ' + escCat(notaTexto(ev.nota)) : ''}${ev.observacao ? ' · ' + escCat(ev.observacao) : ''}</span>
                 <button type="button" class="btn btn-sm btn-link text-danger p-0 mc-btn-excluir-evento" data-evento-id="${ev.id}" title="Excluir evento">×</button>
               </li>`).join('')}
               </ul></div>` : '<div class="text-muted mt-1">Sem eventos registrados neste ciclo.</div>'}
@@ -1057,7 +1131,9 @@ const Biblioteca = (() => {
               <input class="form-control form-control-sm mc-tr-motivo" placeholder="Ex.: ritmo lento, retomar depois"></div>
             <div class="col-12"><label class="form-label small">Observação</label>
               <input class="form-control form-control-sm mc-tr-observacao"></div>
+            ${camposCriterios('mc-tr', leituraAtual)}
           </div>
+          <div class="text-muted mt-1">Critérios são opcionais e só são aplicados ao concluir; deixe em branco para não mexer nos já registrados na ficha.</div>
           <div class="d-flex gap-2 flex-wrap mt-2">
             ${botoesTransicao.map(([tipo, rotulo, classe]) =>
               `<button type="button" class="btn btn-sm ${classe} mc-btn-transicao" data-transicao="${tipo}">${rotulo}</button>`).join('')}
@@ -1120,8 +1196,9 @@ const Biblioteca = (() => {
                 <input type="date" class="form-control form-control-sm mc-le-inicio"></div>
               <div class="col-6"><label class="form-label small">Término</label>
                 <input type="date" class="form-control form-control-sm mc-le-termino"></div>
-              <div class="col-6"><label class="form-label small">Nota (0–5)</label>
+              <div class="col-6"><label class="form-label small">Nota geral (0–5)</label>
                 <input type="number" min="0" max="5" step="0.5" class="form-control form-control-sm mc-le-nota"></div>
+              ${camposCriterios('mc-le', {})}
             </div>
             <button type="button" class="btn btn-sm btn-outline-primary mt-2" id="mc-btn-add-leitura">Salvar leitura</button>
           </div>
@@ -1195,7 +1272,7 @@ const Biblioteca = (() => {
         await enviar({ acao: 'adicionarLeitura', livroID: livro.ID, leitura: {
           status: v(raiz, '.mc-le-status'), paginasLidas: v(raiz, '.mc-le-paginas'),
           dataInicio: v(raiz, '.mc-le-inicio'), dataTermino: v(raiz, '.mc-le-termino'),
-          nota: v(raiz, '.mc-le-nota')
+          nota: v(raiz, '.mc-le-nota'), ...lerCriterios(raiz, 'mc-le')
         }});
         await recarregar('Leitura adicionada!');
       } catch (e) { falhar(e); }
@@ -1266,13 +1343,17 @@ const Biblioteca = (() => {
         try {
           const r = await enviar({ acao: 'transicaoLeitura', livroID: livro.ID, tipo,
             data: v(raiz, '.mc-tr-data'), motivo,
-            nota: v(raiz, '.mc-tr-nota'), observacao: v(raiz, '.mc-tr-observacao') });
+            nota: v(raiz, '.mc-tr-nota'), criterios: lerCriterios(raiz, 'mc-tr', true),
+            observacao: v(raiz, '.mc-tr-observacao') });
           // Atualiza a ficha local e reabre o modal já com o novo estado.
           if (r.livroStatus) livro.Status = r.livroStatus;
           if (r.leitura) {
             livro.DataInício = r.leitura.data_inicio || '';
             livro.DataTérmino = r.leitura.data_termino || '';
             livro.Nota = r.leitura.nota ?? '';
+            livro.NotaEscrita = r.leitura.nota_escrita ?? null;
+            livro.NotaHistoriaConteudo = r.leitura.nota_historia_conteudo ?? null;
+            livro.NotaImpactoPessoal = r.leitura.nota_impacto_pessoal ?? null;
           }
           Util.toast('Ciclo atualizado: ' + (r.livroStatus || ''), 'success');
           aplicarFiltros();
