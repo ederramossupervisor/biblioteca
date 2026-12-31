@@ -251,12 +251,47 @@ const Retrospectiva = (() => {
   // conferir (31/12/2026). As durações-base das cenas são multiplicadas
   // por este fator; a citação tem teto para não ficar arrastada.
   const FATOR_RITMO_VIDEO = 1.45;
+  // Um story do Instagram comporta até 60s num único clipe; acima
+  // disso, ele divide o vídeo. A retrospectiva usa 59,9s no total
+  // para ocupar o story inteiro sem correr o risco de passar de 60s
+  // por arredondamento da gravação/metadados.
+  const DURACAO_TOTAL_VIDEO_STORY = 59.9;
   function duracaoCena(base, teto) {
     const duracao = Math.round(base * FATOR_RITMO_VIDEO * 10) / 10;
     return teto ? Math.min(teto, duracao) : duracao;
   }
-  // Duração da cena proporcional ao tamanho do texto, já no ritmo novo:
-  // ~5,8–8s no ano, ~4,6–6,5s no mês (vídeo mais curto).
+  // Reescala todas as cenas proporcionalmente para o total fechar em
+  // 59,9s, qualquer que seja a quantidade de cenas que os dados
+  // sustentam. A distribuição em centésimos evita erro de soma por
+  // ponto flutuante: o total é sempre exatamente o alvo.
+  function ajustarDuracaoTotalStory(cenas) {
+    if (!Array.isArray(cenas) || !cenas.length) return cenas;
+    const totalBase = cenas.reduce((soma, cena) => soma + cena.duracao, 0);
+    if (!(totalBase > 0)) return cenas;
+    const alvoCentesimos = Math.round(DURACAO_TOTAL_VIDEO_STORY * 100);
+    const partes = cenas.map((cena, indice) => {
+      const exato = (cena.duracao / totalBase) * alvoCentesimos;
+      return { indice, centesimos: Math.floor(exato), resto: exato - Math.floor(exato) };
+    });
+    let faltam = alvoCentesimos -
+      partes.reduce((soma, parte) => soma + parte.centesimos, 0);
+    partes.slice().sort((a, b) => b.resto - a.resto).forEach((parte) => {
+      if (faltam > 0) {
+        parte.centesimos += 1;
+        faltam -= 1;
+      }
+    });
+    let inicioCentesimos = 0;
+    partes.forEach((parte) => {
+      const cena = cenas[parte.indice];
+      cena.duracao = parte.centesimos / 100;
+      cena.inicio = inicioCentesimos / 100;
+      inicioCentesimos += parte.centesimos;
+    });
+    return cenas;
+  }
+  // Duração-base da cena proporcional ao tamanho do texto; depois,
+  // ajustarDuracaoTotalStory reescala o conjunto para 59,9s.
   function duracaoCitacao(citacao, paraMes) {
     const palavras = limpo(citacao && citacao.trecho).split(' ').filter(Boolean).length;
     return paraMes
@@ -1536,14 +1571,11 @@ const Retrospectiva = (() => {
       cenas.push({ id: 'citacao', titulo: 'Sua citação favorita', duracao: duracaoCitacao(citacao) });
     }
     cenas.push({ id: 'fecho', titulo: 'Fecho', duracao: 4 });
-    let inicio = 0;
     cenas.forEach((cena) => {
       // Citação já sai de duracaoCitacao no ritmo novo.
       if (cena.id !== 'citacao') cena.duracao = duracaoCena(cena.duracao);
-      cena.inicio = inicio;
-      inicio += cena.duracao;
     });
-    return cenas;
+    return ajustarDuracaoTotalStory(cenas);
   }
 
   function duracaoTotal(cenas) {
@@ -2788,8 +2820,8 @@ const Retrospectiva = (() => {
 
 
   // ---------- Retrospectiva do mês: cenas ----------
-  // Mesma ordem aprovada pelo Eder; cena sem dado não entra. Vídeo
-  // mais curto que o anual (~40–48s com todas as cenas no ritmo novo).
+  // Mesma ordem aprovada pelo Eder; cena sem dado não entra. Como a
+  // anual, fecha em 59,9s para caber num único story do Instagram.
   function montarCenasMes(resumo, citacao) {
     const vazio = !resumo.livrosFinalizados && !resumo.paginasLidas && !resumo.diasComLeitura;
     if (vazio) return [];
@@ -2826,13 +2858,10 @@ const Retrospectiva = (() => {
       cenas.push({ id: 'citacao', titulo: 'Sua citação favorita', duracao: duracaoCitacao(citacao, true) });
     }
     cenas.push({ id: 'fechoMes', titulo: 'Fecho', duracao: 2.8 });
-    let inicio = 0;
     cenas.forEach((cena) => {
       if (cena.id !== 'citacao') cena.duracao = duracaoCena(cena.duracao);
-      cena.inicio = inicio;
-      inicio += cena.duracao;
     });
-    return cenas;
+    return ajustarDuracaoTotalStory(cenas);
   }
 
   function capitalizar(texto) {
@@ -3418,9 +3447,9 @@ const Retrospectiva = (() => {
       return 'Este navegador não grava vídeo aqui dentro. Você ainda pode baixar os cartões como imagens numeradas e postar em sequência nos stories.';
     }
     if (formato.extensao === 'mp4') {
-      return 'Vídeo de ' + duracao + 's em MP4 (1080×1920), pronto para stories. Sem música — você adiciona no Instagram. Durante a geração, deixe esta tela aberta.';
+      return 'Vídeo de ' + duracao + 's em MP4 (1080×1920), pronto para um único story do Instagram. Sem música — você adiciona no Instagram. Durante a geração, deixe esta tela aberta.';
     }
-    return 'Vídeo de ' + duracao + 's em WebM (1080×1920): este navegador não grava MP4, e alguns apps preferem MP4. Se o Instagram recusar, baixe os cartões como imagens numeradas e poste em sequência. Sem música — você adiciona no Instagram. Durante a geração, deixe esta tela aberta.';
+    return 'Vídeo de ' + duracao + 's em WebM (1080×1920), no tempo de um único story: este navegador não grava MP4, e alguns apps preferem MP4. Se o Instagram recusar, baixe os cartões como imagens numeradas e poste em sequência. Sem música — você adiciona no Instagram. Durante a geração, deixe esta tela aberta.';
   }
 
   function rotuloCitacao(citacao) {
@@ -4072,7 +4101,7 @@ const Retrospectiva = (() => {
   }
 
   return { init, _formatos: FORMATOS, _planejarLayout: planejarLayout, _cartaoHtml: cartaoHtml, _ajustarParaCaber: ajustarParaCaber,
-    _video: { VIDEO, FATOR_RITMO_VIDEO, duracaoCena, montarCenas, montarCenasMes, duracaoTotal, cenaEm, escolherMimeVideo, desenharQuadro, comparacoesTexto,
+    _video: { VIDEO, FATOR_RITMO_VIDEO, DURACAO_TOTAL_VIDEO_STORY, ajustarDuracaoTotalStory, duracaoCena, montarCenas, montarCenasMes, duracaoTotal, cenaEm, escolherMimeVideo, desenharQuadro, comparacoesTexto,
       comparacaoMesLinhas, rotuloPeriodo, mesAnteriorPadrao, parseMesInput,
       duracaoCitacao, citacaoLonga, planejarCitacao, quebrarTextoCompleto, nomesDoTopo, juntarNomes, detalheTopo,
       dadosLocais, temLocais, posicoesPinosMapa, projetarES, projetarMapa, classificarMapaLocais, agruparPinosMapa, dentroContornos, MAPAS_LOCAIS, CONTORNO_ES,
