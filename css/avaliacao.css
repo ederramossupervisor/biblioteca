@@ -8,8 +8,8 @@
 .avaliacao-estrela {
   position: relative;
   flex: 1 1 0;
-  min-width: 24px;
-  height: 40px;
+  min-width: 30px;
+  height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -38,14 +38,18 @@
   outline-offset: -2px;
   z-index: 2;
 }
-.avaliacao-estrelas-compactas { width: 100%; max-width: 168px; }
+.avaliacao-estrelas-compactas {
+  width: calc(100% + 12px);
+  max-width: 196px;
+  margin-left: -6px;
+}
 .avaliacao-estrelas-compactas .avaliacao-estrela {
   min-width: 0;
-  height: 32px;
+  height: 40px;
 }
-.avaliacao-estrelas-compactas .avaliacao-estrela > i { font-size: .95rem; }
-.livro-card-lista .avaliacao-estrelas-compactas { max-width: 180px; }
-.livro-card-lista .avaliacao-estrelas-compactas .avaliacao-estrela { height: 36px; }
+.avaliacao-estrelas-compactas .avaliacao-estrela > i { font-size: 1rem; }
+.livro-card-lista .avaliacao-estrelas-compactas { max-width: 210px; }
+.livro-card-lista .avaliacao-estrelas-compactas .avaliacao-estrela { height: 42px; }
 
 .avaliacao-painel {
   border: 1px solid var(--border-color);
@@ -90,10 +94,19 @@
 }
 .avaliacao-sugestao button { min-height: 40px; }
 .avaliacao-ajuda { color: var(--text-secondary); font-size: .84rem; }
+.avaliacao-status {
+  margin-top: .55rem;
+  min-height: 1.15em;
+  color: var(--text-secondary);
+  font-size: .8rem;
+  text-align: right;
+}
+.avaliacao-status[data-estado="salvando"] { font-style: italic; }
+.avaliacao-status[data-estado="erro"] { color: #b3261e; font-weight: 600; }
 
 @media (max-width: 420px) {
-  .avaliacao-estrelas-compactas .avaliacao-estrela { height: 30px; }
-  .avaliacao-estrelas-compactas .avaliacao-estrela > i { font-size: .82rem; }
+  .avaliacao-estrelas-compactas .avaliacao-estrela { height: 38px; }
+  .avaliacao-estrelas-compactas .avaliacao-estrela > i { font-size: .9rem; }
   .avaliacao-linha { grid-template-columns: minmax(104px, 1fr) auto; }
   .avaliacao-painel { padding: .65rem; }
 }

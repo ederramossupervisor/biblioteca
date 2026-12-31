@@ -58,7 +58,13 @@ const Livros = (() => {
       } else if (Object.prototype.hasOwnProperty.call(criteriosSelecionados, campo)) {
         criteriosSelecionados[campo] = criteriosSelecionados[campo] === valor ? null : valor;
       }
+      const tinhaFoco = document.activeElement === botao;
       atualizarAvaliacaoFormulario();
+      if (tinhaFoco) {
+        painel.querySelector(
+          `.avaliacao-metade[data-campo-avaliacao="${campo}"][data-valor-estrela="${valor}"]`
+        )?.focus({ preventScroll: true });
+      }
     });
     document.getElementById('btn-usar-media-criterios')?.addEventListener('click', () => {
       const sugestao = AvaliacaoLivro.sugestaoNotaGeral(criteriosSelecionados);

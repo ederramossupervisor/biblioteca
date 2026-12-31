@@ -247,13 +247,21 @@ const Retrospectiva = (() => {
     if (!citacaoIdAtual) return null;
     return resumo.citacoes.find((c) => String(c.id) === String(citacaoIdAtual)) || null;
   }
-  // Duração da cena proporcional ao tamanho do texto: 4–6s no ano,
-  // 3,2–4,5s no mês (vídeo mais curto).
+  // Ritmo do vídeo: Eder pediu cenas mais devagar para dar tempo de
+  // conferir (31/12/2026). As durações-base das cenas são multiplicadas
+  // por este fator; a citação tem teto para não ficar arrastada.
+  const FATOR_RITMO_VIDEO = 1.45;
+  function duracaoCena(base, teto) {
+    const duracao = Math.round(base * FATOR_RITMO_VIDEO * 10) / 10;
+    return teto ? Math.min(teto, duracao) : duracao;
+  }
+  // Duração da cena proporcional ao tamanho do texto, já no ritmo novo:
+  // ~5,8–8s no ano, ~4,6–6,5s no mês (vídeo mais curto).
   function duracaoCitacao(citacao, paraMes) {
     const palavras = limpo(citacao && citacao.trecho).split(' ').filter(Boolean).length;
     return paraMes
-      ? Math.max(3.2, Math.min(4.5, 3 + palavras / 16))
-      : Math.max(4, Math.min(6, 3.6 + palavras / 16));
+      ? duracaoCena(Math.max(3.2, Math.min(4.5, 3 + palavras / 16)), 6.5)
+      : duracaoCena(Math.max(4, Math.min(6, 3.6 + palavras / 16)), 8);
   }
   const ehMes = (resumo) => !!(resumo && resumo.periodo === 'mes');
   // Rótulo do período para títulos/rodapé: "2026" ou "dezembro de 2026".
@@ -1529,7 +1537,12 @@ const Retrospectiva = (() => {
     }
     cenas.push({ id: 'fecho', titulo: 'Fecho', duracao: 4 });
     let inicio = 0;
-    cenas.forEach((cena) => { cena.inicio = inicio; inicio += cena.duracao; });
+    cenas.forEach((cena) => {
+      // Citação já sai de duracaoCitacao no ritmo novo.
+      if (cena.id !== 'citacao') cena.duracao = duracaoCena(cena.duracao);
+      cena.inicio = inicio;
+      inicio += cena.duracao;
+    });
     return cenas;
   }
 
@@ -2776,7 +2789,7 @@ const Retrospectiva = (() => {
 
   // ---------- Retrospectiva do mês: cenas ----------
   // Mesma ordem aprovada pelo Eder; cena sem dado não entra. Vídeo
-  // mais curto que o anual (~25–30s com todas as cenas).
+  // mais curto que o anual (~40–48s com todas as cenas no ritmo novo).
   function montarCenasMes(resumo, citacao) {
     const vazio = !resumo.livrosFinalizados && !resumo.paginasLidas && !resumo.diasComLeitura;
     if (vazio) return [];
@@ -2814,7 +2827,11 @@ const Retrospectiva = (() => {
     }
     cenas.push({ id: 'fechoMes', titulo: 'Fecho', duracao: 2.8 });
     let inicio = 0;
-    cenas.forEach((cena) => { cena.inicio = inicio; inicio += cena.duracao; });
+    cenas.forEach((cena) => {
+      if (cena.id !== 'citacao') cena.duracao = duracaoCena(cena.duracao);
+      cena.inicio = inicio;
+      inicio += cena.duracao;
+    });
     return cenas;
   }
 
@@ -4055,7 +4072,7 @@ const Retrospectiva = (() => {
   }
 
   return { init, _formatos: FORMATOS, _planejarLayout: planejarLayout, _cartaoHtml: cartaoHtml, _ajustarParaCaber: ajustarParaCaber,
-    _video: { VIDEO, montarCenas, montarCenasMes, duracaoTotal, cenaEm, escolherMimeVideo, desenharQuadro, comparacoesTexto,
+    _video: { VIDEO, FATOR_RITMO_VIDEO, duracaoCena, montarCenas, montarCenasMes, duracaoTotal, cenaEm, escolherMimeVideo, desenharQuadro, comparacoesTexto,
       comparacaoMesLinhas, rotuloPeriodo, mesAnteriorPadrao, parseMesInput,
       duracaoCitacao, citacaoLonga, planejarCitacao, quebrarTextoCompleto, nomesDoTopo, juntarNomes, detalheTopo,
       dadosLocais, temLocais, posicoesPinosMapa, projetarES, projetarMapa, classificarMapaLocais, agruparPinosMapa, dentroContornos, MAPAS_LOCAIS, CONTORNO_ES,

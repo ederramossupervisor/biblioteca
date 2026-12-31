@@ -303,33 +303,146 @@ const Biblioteca = (() => {
     nota: 'Nota', notaEscrita: 'NotaEscrita',
     notaHistoriaConteudo: 'NotaHistoriaConteudo', notaImpactoPessoal: 'NotaImpactoPessoal'
   };
-  async function atualizarAvaliacao(livroID, campo, novoValor) {
-    const livro = livros.find(l => String(l.ID) === String(livroID));
-    const propriedade = PROPRIEDADES_AVALIACAO[campo];
-    const anterior = livro && propriedade ? livro[propriedade] : undefined;
-    if (livro && propriedade) livro[propriedade] = novoValor;
+  // Salvamento da avaliação: feedback otimista na hora + fila serializada
+  // por livro. Antes, a estrela só mudava quando a API respondia; um
+  // segundo toque impaciente no mesmo valor era lido como "limpar" e as
+  // requisições disputavam entre si (além de empilhar toast verde).
+  // Agora: toque repetido no mesmo valor enquanto salva é ignorado,
+  // toques em valores/campos diferentes coalescem no último estado e
+  // só uma requisição por livro voa de cada vez.
+  const filasAvaliacao = new Map();
+  function normalizarValorCampo(campo, valor) {
+    const nota = AvaliacaoLivro.normalizar(valor);
+    return campo === 'nota' ? (nota || 0) : nota;
+  }
+  function filaAvaliacao(livro) {
+    const chave = String(livro.ID);
+    let fila = filasAvaliacao.get(chave);
+    if (!fila) {
+      const confirmados = {};
+      Object.keys(PROPRIEDADES_AVALIACAO).forEach((campo) => {
+        confirmados[campo] = normalizarValorCampo(campo, livro[PROPRIEDADES_AVALIACAO[campo]]);
+      });
+      fila = {
+        livroID: livro.ID, livroRef: livro, confirmados,
+        pendentes: new Map(), emVoo: null, rodando: false, estado: 'salvo'
+      };
+      filasAvaliacao.set(chave, fila);
+    }
+    fila.livroRef = livro;
+    return fila;
+  }
+  function campoOcupadoAvaliacao(fila, campo) {
+    return fila.pendentes.has(campo) || !!(fila.emVoo && fila.emVoo.has(campo));
+  }
+  function textoEstadoAvaliacao(estado) {
+    if (estado === 'salvando') return 'Salvando…';
+    if (estado === 'erro') return 'Não salvou — confira a conexão e toque de novo.';
+    return 'Salvo';
+  }
+  function atualizarIndicadorAvaliacao(livroID) {
+    const painel = document.getElementById('avaliacao-ficha');
+    if (!painel || String(painel.dataset.livroId) !== String(livroID)) return;
+    const fila = filasAvaliacao.get(String(livroID));
+    const indicador = painel.querySelector('.avaliacao-status');
+    if (!fila || !indicador) return;
+    indicador.textContent = textoEstadoAvaliacao(fila.estado);
+    indicador.dataset.estado = fila.estado;
+  }
+  function livroAtualDaFila(fila) {
+    return livros.find(l => String(l.ID) === String(fila.livroID)) || fila.livroRef;
+  }
+  async function processarFilaAvaliacao(fila) {
+    if (fila.rodando) return;
+    fila.rodando = true;
     try {
-      const resposta = await API.enviar({ acao: 'updateBook', id: livroID, book: { [campo]: novoValor } });
-      if (resposta && resposta.erro) throw new Error(resposta.erro);
-      Util.toast(campo === 'nota' ? 'Nota atualizada!' : 'Critério atualizado!', 'success');
-      return true;
-    } catch (e) {
-      if (livro && propriedade) livro[propriedade] = anterior;
-      Util.toast('Erro ao salvar avaliação', 'danger');
-      return false;
+      while (fila.pendentes.size) {
+        const lote = new Map(fila.pendentes);
+        fila.pendentes.clear();
+        fila.emVoo = lote;
+        fila.estado = 'salvando';
+        atualizarIndicadorAvaliacao(fila.livroID);
+        try {
+          const resposta = await API.enviar({
+            acao: 'updateBook', id: fila.livroID, book: Object.fromEntries(lote)
+          });
+          if (resposta && resposta.erro) throw new Error(resposta.erro);
+          lote.forEach((valor, campo) => { fila.confirmados[campo] = valor; });
+          fila.estado = fila.pendentes.size ? 'salvando' : 'salvo';
+        } catch (e) {
+          // Rollback só dos campos sem toque mais novo esperando; os
+          // demais critérios/nota confirmados ficam como estão.
+          const livro = livroAtualDaFila(fila);
+          let reverteu = false;
+          lote.forEach((valor, campo) => {
+            if (fila.pendentes.has(campo)) return;
+            const propriedade = PROPRIEDADES_AVALIACAO[campo];
+            if (livro && normalizarValorCampo(campo, livro[propriedade]) === valor) {
+              livro[propriedade] = fila.confirmados[campo];
+              reverteu = true;
+            }
+          });
+          fila.estado = fila.pendentes.size ? 'salvando' : 'erro';
+          Util.toast('Erro ao salvar avaliação', 'danger');
+          if (reverteu) atualizarUIAvaliacao(fila.livroID);
+        } finally {
+          fila.emVoo = null;
+          atualizarIndicadorAvaliacao(fila.livroID);
+        }
+      }
+    } finally {
+      fila.rodando = false;
+      atualizarIndicadorAvaliacao(fila.livroID);
     }
   }
-  async function atualizarNota(livroID, novaNota) {
-    return atualizarAvaliacao(livroID, 'nota', novaNota);
+  // Registra um toque. Retorna true se o estado visual mudou (quem
+  // chamou re-renderiza na hora); false para toque repetido no mesmo
+  // valor enquanto o salvamento anterior ainda não assentou.
+  function registrarAvaliacao(livro, campo, valorClicado, direto = false) {
+    if (!livro || !PROPRIEDADES_AVALIACAO[campo]) return false;
+    const fila = filaAvaliacao(livro);
+    const propriedade = PROPRIEDADES_AVALIACAO[campo];
+    const atual = normalizarValorCampo(campo, livro[propriedade]);
+    const clicado = normalizarValorCampo(campo, valorClicado);
+    if (campoOcupadoAvaliacao(fila, campo) && atual === clicado) return false;
+    const novoValor = (!direto && atual === clicado)
+      ? (campo === 'nota' ? 0 : null)
+      : clicado;
+    if (novoValor === atual && !campoOcupadoAvaliacao(fila, campo)) return false;
+    livro[propriedade] = novoValor;
+    fila.pendentes.set(campo, novoValor);
+    fila.estado = 'salvando';
+    processarFilaAvaliacao(fila);
+    atualizarIndicadorAvaliacao(livro.ID);
+    return true;
   }
   function valorAtualAvaliacao(livro, campo) {
     const propriedade = PROPRIEDADES_AVALIACAO[campo];
     return AvaliacaoLivro.normalizar(livro && propriedade ? livro[propriedade] : null);
   }
-  function proximoValorAvaliacao(livro, campo, valorClicado) {
-    const atual = valorAtualAvaliacao(livro, campo);
-    if (atual === valorClicado) return campo === 'nota' ? 0 : null;
-    return valorClicado;
+  // Re-renderiza painel (se aberto neste livro) e grade após rollback.
+  function atualizarUIAvaliacao(livroID) {
+    const livro = livros.find(l => String(l.ID) === String(livroID));
+    const painel = document.getElementById('avaliacao-ficha');
+    if (livro && painel && String(painel.dataset.livroId) === String(livroID)) {
+      rerenderizarPainelAvaliacao(livro);
+    }
+    aplicarFiltros();
+  }
+  function rerenderizarPainelAvaliacao(livro) {
+    const painel = document.getElementById('avaliacao-ficha');
+    if (!painel) return;
+    const ativo = document.activeElement;
+    const foco = ativo && painel.contains(ativo) && ativo.classList.contains('avaliacao-metade')
+      ? { campo: ativo.dataset.campoAvaliacao, valor: ativo.dataset.valorEstrela }
+      : null;
+    painel.outerHTML = painelAvaliacaoHTML(livro);
+    ligarPainelAvaliacao(livro);
+    if (foco) {
+      document.querySelector(
+        `#avaliacao-ficha .avaliacao-metade[data-campo-avaliacao="${foco.campo}"][data-valor-estrela="${foco.valor}"]`
+      )?.focus({ preventScroll: true });
+    }
   }
 
   function painelAvaliacaoHTML(livro) {
@@ -337,8 +450,10 @@ const Biblioteca = (() => {
     const criterios = AvaliacaoLivro.valoresCriterios(livro);
     const media = AvaliacaoLivro.mediaCriterios(criterios);
     const sugestao = AvaliacaoLivro.sugestaoNotaGeral(criterios);
+    const fila = filasAvaliacao.get(String(livro.ID));
+    const estado = fila ? fila.estado : 'salvo';
     return `
-      <div class="avaliacao-painel" id="avaliacao-ficha">
+      <div class="avaliacao-painel" id="avaliacao-ficha" data-livro-id="${escaparAtributo(livro.ID)}">
         <div class="avaliacao-linha avaliacao-geral">
           <span class="avaliacao-rotulo">Nota geral</span>
           <div>${AvaliacaoLivro.html(nota, { editavel: true, campo: 'nota', rotulo: 'Nota geral', livroID: livro.ID })}</div>
@@ -357,32 +472,33 @@ const Biblioteca = (() => {
           <span>Média dos critérios preenchidos: ${media.toFixed(1).replace('.', ',')} (sugestão: ${AvaliacaoLivro.formatar(sugestao)}). A nota geral não muda sozinha.</span>
           <button type="button" class="btn btn-sm btn-outline-primary" id="btn-usar-media-criterios-ficha">Usar média como nota geral</button>
         </div>` : '<div class="avaliacao-ajuda mt-2">Toque na metade esquerda de uma estrela para meia nota; toque de novo no mesmo valor para limpar.</div>'}
+        <div class="avaliacao-status" data-estado="${estado}" role="status" aria-live="polite">${textoEstadoAvaliacao(estado)}</div>
       </div>`;
   }
   function ligarPainelAvaliacao(livro) {
     const painel = document.getElementById('avaliacao-ficha');
     if (!painel) return;
     painel.querySelectorAll('.avaliacao-metade').forEach(botao => {
-      botao.addEventListener('click', async (e) => {
+      botao.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
         const campo = botao.dataset.campoAvaliacao;
         const valor = Number(botao.dataset.valorEstrela);
-        const novoValor = proximoValorAvaliacao(livro, campo, valor);
-        await atualizarAvaliacao(livro.ID, campo, novoValor);
-        painel.outerHTML = painelAvaliacaoHTML(livro);
-        ligarPainelAvaliacao(livro);
-        aplicarFiltros();
+        // Feedback imediato: re-renderiza antes de qualquer resposta.
+        if (registrarAvaliacao(livro, campo, valor)) {
+          rerenderizarPainelAvaliacao(livro);
+          if (campo === 'nota') aplicarFiltros();
+        }
       });
       botao.addEventListener('keydown', e => e.stopPropagation());
     });
-    painel.querySelector('#btn-usar-media-criterios-ficha')?.addEventListener('click', async () => {
+    painel.querySelector('#btn-usar-media-criterios-ficha')?.addEventListener('click', () => {
       const sugestao = AvaliacaoLivro.sugestaoNotaGeral(livro);
       if (sugestao === null) return;
-      await atualizarAvaliacao(livro.ID, 'nota', sugestao);
-      painel.outerHTML = painelAvaliacaoHTML(livro);
-      ligarPainelAvaliacao(livro);
-      aplicarFiltros();
+      if (registrarAvaliacao(livro, 'nota', sugestao, true)) {
+        rerenderizarPainelAvaliacao(livro);
+        aplicarFiltros();
+      }
     });
   }
 
@@ -516,14 +632,21 @@ const Biblioteca = (() => {
 
     // Estrelas: avaliar sem abrir o modal (metade esquerda = meia nota).
     grid.querySelectorAll('.avaliacao-metade').forEach(botao => {
-      botao.addEventListener('click', async (e) => {
+      botao.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
         const livroID = botao.dataset.livro;
         const livro = livros.find(l => String(l.ID) === String(livroID));
         const valor = Number(botao.dataset.valorEstrela);
-        await atualizarNota(livroID, proximoValorAvaliacao(livro, 'nota', valor));
-        aplicarFiltros();
+        const tinhaFoco = document.activeElement === botao;
+        if (registrarAvaliacao(livro, 'nota', valor)) {
+          aplicarFiltros();
+          if (tinhaFoco) {
+            grid.querySelector(
+              `.avaliacao-metade[data-livro="${CSS.escape(String(livroID))}"][data-valor-estrela="${valor}"]`
+            )?.focus({ preventScroll: true });
+          }
+        }
       });
       botao.addEventListener('keydown', e => e.stopPropagation());
     });
