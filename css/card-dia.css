@@ -113,8 +113,11 @@
 .cd-sem-foto .cd-citacao-texto { font-size: calc(25px * var(--cd-escala)); }
 .cd-citacao-fonte { font-size: calc(15px * var(--cd-escala)); color: #C9D2C2; margin-top: calc(8px * var(--cd-escala)); text-align: right; }
 
-.cd-rodape { margin-top: auto; text-align: center; font-size: calc(15px * var(--cd-escala)); color: #C9D2C2; }
-.cd-rodape-marca { font-family: 'Playfair Display', Georgia, serif; font-size: calc(19px * var(--cd-escala)); color: #F6F3EC; }
+.cd-rodape { margin-top: auto; display: flex; justify-content: center; }
+.cd-rodape-icone {
+  width: calc(44px * var(--cd-escala)); height: calc(44px * var(--cd-escala));
+  border-radius: calc(12px * var(--cd-escala)); display: block;
+}
 
 /* Sem foto: livro e citação descem e ganham o espaço, sem buraco. */
 .cd-sem-foto .cd-cabecalho { margin-top: auto; }

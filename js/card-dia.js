@@ -216,7 +216,7 @@ const CardDia = (() => {
       ${fotoHtml}
       ${livroHtml}
       ${citacaoHtml}
-      <div class="cd-rodape"><span class="cd-rodape-marca">${esc(d.marca || 'calixteca')}</span> · diário de leitura</div>
+      <div class="cd-rodape"><img class="cd-rodape-icone" src="${esc((document.querySelector('[data-app-logo]') || {}).src || 'img/icons/icon-128x128.png')}" alt="${esc(d.marca || 'calixteca')}"></div>
     </div>`;
   }
 
