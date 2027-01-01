@@ -2453,20 +2453,24 @@
               <label class="cd-campo">Dia
                 <input type="date" id="cd-data">
               </label>
-              <label class="cd-campo">Meta: páginas/dia
-                <input type="number" id="cd-meta-paginas" min="0" step="1" inputmode="numeric">
+              <div class="cd-campo">Foto do dia
+                <div class="cd-foto-botoes">
+                  <label class="btn btn-outline-primary" for="cd-foto-input">
+                    <i class="fas fa-camera me-1"></i><span id="cd-foto-rotulo">Adicionar foto</span>
+                  </label>
+                  <input type="file" id="cd-foto-input" accept="image/*" class="d-none">
+                  <button type="button" class="btn btn-outline-secondary d-none" id="cd-foto-remover">
+                    <i class="fas fa-trash-alt me-1"></i>Remover
+                  </button>
+                </div>
+              </div>
+              <label class="cd-campo cd-foto-posicao d-none" id="cd-foto-posicao-campo">Enquadramento da foto
+                <input type="range" id="cd-foto-posicao" min="0" max="100" step="1" value="50" aria-label="Posição vertical da foto">
               </label>
-              <label class="cd-campo">Meta: minutos/dia
-                <input type="number" id="cd-meta-minutos" min="0" step="1" inputmode="numeric">
-              </label>
-              <span class="cd-meta-salva" id="cd-meta-aviso" aria-live="polite"></span>
             </div>
             <div class="cd-toggles">
               <label class="cd-toggle"><input type="checkbox" data-cd-bloco="citacao" checked> Citação</label>
-              <label class="cd-toggle"><input type="checkbox" data-cd-bloco="progresso" checked> Progresso</label>
-              <label class="cd-toggle"><input type="checkbox" data-cd-bloco="meta" checked> Meta</label>
               <label class="cd-toggle"><input type="checkbox" data-cd-bloco="lugar" checked> Onde li</label>
-              <label class="cd-toggle"><input type="checkbox" data-cd-bloco="grade" checked> Grade do ano</label>
             </div>
           </div>
           <div id="card-dia-corpo"><!-- Preenchido dinamicamente --></div>
