@@ -2422,6 +2422,167 @@ const API = (() => {
   }
 
 
+// Card do dia (stories diário, pedido do Eder em 01/01/2027): tudo que
+  // o card 9:16 mostra, a partir do que já está registrado — sessões do
+  // dia, citação anotada no dia, lugares, sequência, grade do ano e a
+  // meta diária guardada em `configuracoes` (cardDiaMetaPaginas /
+  // cardDiaMetaMinutos). Só leitura; quem grava a meta é o saveConfig de
+  // sempre, na conta do próprio usuário. Casa/Trabalho saem só com o nome
+  // aproximado de bairro, nunca com coordenada.
+  async function obterCardDia(dataIso) {
+    const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+    let alvo = dataIso ? parseDataLocal(dataIso) : hoje;
+    if (!alvo || isNaN(alvo.getTime()) || alvo > hoje) alvo = hoje;
+    const ano = alvo.getFullYear();
+    const chaveAlvo = formatDataLocal(alvo);
+    const inicioAno = new Date(ano, 0, 1);
+    const diaDoAno = Math.round((alvo - inicioAno) / 86400000) + 1;
+    const totalDiasAno = Math.round((new Date(ano, 11, 31) - inicioAno) / 86400000) + 1;
+
+    const sessRaw = await todos('sessoes',
+      'data,tempo,paginas_lidas,livro_id,pagina_inicial,pagina_final,hora_inicio,local');
+    const diasComLeitura = new Set();       // no ano do alvo, até o alvo
+    let paginasAno = 0, minutosAno = 0;
+    const doDia = [];
+    const diasTodos = new Set();            // p/ sequência (atravessa o ano)
+    (sessRaw || []).forEach((r) => {
+      const d = r.data ? parseDataLocal(r.data) : null;
+      if (!d || isNaN(d.getTime()) || d > alvo) return;
+      const chave = formatDataLocal(d);
+      diasTodos.add(chave);
+      if (d.getFullYear() === ano) {
+        diasComLeitura.add(chave);
+        paginasAno += Number(r.paginas_lidas) || 0;
+        minutosAno += Number(r.tempo) || 0;
+      }
+      if (chave === chaveAlvo) doDia.push(r);
+    });
+
+    // Sequência: dias seguidos com leitura terminando no dia do card.
+    // Dia sem leitura = sequência 0 e a anterior (quebrada) informada.
+    const sequenciaTerminandoEm = (data) => {
+      let n = 0; const cursor = new Date(data);
+      while (diasTodos.has(formatDataLocal(cursor))) {
+        n++; cursor.setDate(cursor.getDate() - 1);
+      }
+      return n;
+    };
+    const leuNoDia = doDia.length > 0;
+    const sequencia = leuNoDia ? sequenciaTerminandoEm(alvo) : 0;
+    const sequenciaAnterior = leuNoDia ? 0
+      : sequenciaTerminandoEm(new Date(alvo.getFullYear(), alvo.getMonth(), alvo.getDate() - 1));
+
+    const livrosRaw = await todos('livros',
+      'id,titulo,autor,status,numero_paginas,paginas_lidas,url_capa,imagem_capa,obra,volume_numero,volume_total');
+    const livroPorId = {};
+    (livrosRaw || []).forEach((l) => { if (l.id) livroPorId[l.id] = l; });
+
+    // Livros do dia: soma sessões por livro, onde parou = maior página
+    // final registrada no dia (sem página, cai para o acumulado do livro).
+    const porLivro = {};
+    let paginasDia = 0, minutosDia = 0;
+    const lugaresMap = {};
+    doDia.forEach((r) => {
+      const paginas = Number(r.paginas_lidas) || 0;
+      const minutos = Number(r.tempo) || 0;
+      paginasDia += paginas; minutosDia += minutos;
+      const nomeLocal = (r.local || '').toString().trim().replace(/\s+/g, ' ');
+      if (nomeLocal) {
+        const chaveLocal = _chaveLocal(nomeLocal);
+        const exibicao = (_LOCAIS_APROXIMADOS[chaveLocal] || {}).nomeExibicao || nomeLocal;
+        if (!lugaresMap[chaveLocal]) lugaresMap[chaveLocal] = { nome: exibicao, sessoes: 0, minutos: 0 };
+        lugaresMap[chaveLocal].sessoes++;
+        lugaresMap[chaveLocal].minutos += minutos;
+      }
+      if (!r.livro_id) return;
+      if (!porLivro[r.livro_id]) {
+        porLivro[r.livro_id] = { paginas: 0, minutos: 0, sessoes: 0, paginaFinal: 0 };
+      }
+      const item = porLivro[r.livro_id];
+      item.paginas += paginas; item.minutos += minutos; item.sessoes++;
+      item.paginaFinal = Math.max(item.paginaFinal, Number(r.pagina_final) || 0);
+    });
+    const livrosDia = Object.entries(porLivro)
+      .filter(([id]) => livroPorId[id])
+      .map(([id, s]) => {
+        const l = livroPorId[id];
+        const total = Number(l.numero_paginas) || 0;
+        const parou = s.paginaFinal || Number(l.paginas_lidas) || 0;
+        return {
+          id, titulo: (l.titulo || '').toString().trim(),
+          autor: (l.autor || '').toString().trim(),
+          capa: l.url_capa || l.imagem_capa || '',
+          status: l.status || '',
+          paginas: s.paginas, minutos: s.minutos, sessoes: s.sessoes,
+          paginaAtual: total ? Math.min(parou, total) : parou,
+          totalPaginas: total,
+          progresso: total ? Math.max(0, Math.min(100, Math.round((Math.min(parou, total) / total) * 100))) : null
+        };
+      })
+      .sort((a, b) => (b.paginas - a.paginas) || (b.minutos - a.minutos));
+
+    // Citação do dia: mesma leitura dupla da retrospectiva (tabela
+    // `citacoes` + anotações categoria Citação), filtrada pela data.
+    let citacao = null;
+    {
+      const normalizar = (v) => (v || '').toString().trim().toLowerCase()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const candidatas = [];
+      const montar = (c, texto) => {
+        const l = c.livro_id ? livroPorId[c.livro_id] : null;
+        candidatas.push({
+          trecho: texto,
+          pagina: (c.pagina || '').toString().trim(),
+          livroTitulo: l ? (l.titulo || '').toString().trim() : '',
+          autor: l ? (l.autor || '').toString().trim() : ''
+        });
+      };
+      try {
+        const citRaw = await todos('citacoes', 'id,livro_id,trecho,pagina,data');
+        (citRaw || []).forEach((c) => {
+          const texto = (c.trecho || '').toString().trim();
+          if (texto && String(c.data || '').slice(0, 10) === chaveAlvo) montar(c, texto);
+        });
+      } catch (e) { console.warn('Citação do dia (tabela citacoes) não carregada:', e); }
+      try {
+        const anotRaw = await todos('anotacoes', 'id,livro_id,categoria,trecho,comentario,pagina,data');
+        (anotRaw || []).forEach((a) => {
+          if (normalizar(a.categoria) !== 'citacao') return;
+          if (String(a.data || '').slice(0, 10) !== chaveAlvo) return;
+          const texto = ((a.trecho || '').toString().trim()) || ((a.comentario || '').toString().trim());
+          if (texto) montar(a, texto);
+        });
+      } catch (e) { console.warn('Citação do dia (anotações) não carregada:', e); }
+      // Mais de uma no dia: a mais longa é a que o leitor parou para copiar.
+      citacao = candidatas.sort((a, b) => b.trecho.length - a.trecho.length)[0] || null;
+    }
+
+    let metaPaginas = 30, metaMinutos = 0;
+    try {
+      const configs = await obterConfiguracoes();
+      if (configs.cardDiaMetaPaginas !== undefined) metaPaginas = Math.max(0, Number(configs.cardDiaMetaPaginas) || 0);
+      if (configs.cardDiaMetaMinutos !== undefined) metaMinutos = Math.max(0, Number(configs.cardDiaMetaMinutos) || 0);
+    } catch (e) { console.warn('Meta do card do dia não carregada:', e); }
+
+    let marca = '';
+    try {
+      const { data } = await sb.from('perfis').select('nome_app').maybeSingle();
+      if (data && data.nome_app) marca = String(data.nome_app).trim();
+    } catch (e) { /* marca cai para o padrão no front */ }
+
+    return {
+      data: chaveAlvo, ano, diaDoAno, totalDiasAno, marca,
+      leuNoDia, paginasDia, minutosDia, sessoesDia: doDia.length,
+      livrosDia, citacao,
+      lugares: Object.values(lugaresMap).sort((a, b) => b.minutos - a.minutos),
+      sequencia, sequenciaAnterior,
+      paginasAno, minutosAno, diasLidosAno: diasComLeitura.size,
+      diasComLeituraAno: Array.from(diasComLeitura).sort(),
+      meta: { paginas: metaPaginas, minutos: metaMinutos }
+    };
+  }
+
+
   // Retrospectiva do mês (vídeo para stories, pedido do Eder em
   // 27/12/2026): mesmo espírito do resumo do ano, recortado por mês.
   // mes vai de 1 a 12. Só leitura, nada é gravado. Cena sem dado vem
@@ -4325,6 +4486,7 @@ const API = (() => {
       case 'calendario': return obterCalendarioLeitura(dados.ano, dados.mes);
       case 'resumoAno': return obterResumoAno(dados.ano);
       case 'resumoMes': return obterResumoMes(dados.ano, dados.mes);
+      case 'cardDia': return obterCardDia(dados.data);
       case 'proxyImage': return proxyImagem(dados.url);
       case 'listarLocais': return listarLocais();
       case 'sessoesDosLocais': return sessoesDosLocais();

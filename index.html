@@ -49,6 +49,7 @@
   <link rel="stylesheet" href="css/exportar.css">
   <link rel="stylesheet" href="css/configuracoes.css">
   <link rel="stylesheet" href="css/retrospectiva.css">
+  <link rel="stylesheet" href="css/card-dia.css">
   <link rel="stylesheet" href="css/bingo.css">
   <link rel="stylesheet" href="css/jornada.css">
   <link rel="stylesheet" href="css/skeleton.css">
@@ -1084,6 +1085,9 @@
         <select id="estatisticas-ano-select" class="form-select form-select-sm w-auto" title="Ver resumo de um ano específico"></select>
         <button type="button" class="btn btn-outline-primary" id="btn-ver-retrospectiva">
           <i class="fas fa-star me-1"></i> Retrospectiva do ano
+        </button>
+        <button type="button" class="btn btn-primary" id="btn-card-dia">
+          <i class="fas fa-calendar-day me-1"></i> Card do dia
         </button>
         <button type="button" class="btn btn-outline-primary" id="btn-ver-retrospectiva-mes">
           <i class="fas fa-calendar-days me-1"></i> Retrospectiva do mês
@@ -2435,6 +2439,51 @@
     </div>
   </div>
 
+  <!-- Modal do Card do dia (stories diário) -->
+  <div class="modal fade" id="modal-card-dia" tabindex="-1" aria-labelledby="modalCardDiaLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title" id="modalCardDiaLabel"><i class="fas fa-calendar-day me-2"></i>Card do dia</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+        </div>
+        <div class="modal-body">
+          <div class="cd-controles">
+            <div class="cd-linha">
+              <label class="cd-campo">Dia
+                <input type="date" id="cd-data">
+              </label>
+              <label class="cd-campo">Meta: páginas/dia
+                <input type="number" id="cd-meta-paginas" min="0" step="1" inputmode="numeric">
+              </label>
+              <label class="cd-campo">Meta: minutos/dia
+                <input type="number" id="cd-meta-minutos" min="0" step="1" inputmode="numeric">
+              </label>
+              <span class="cd-meta-salva" id="cd-meta-aviso" aria-live="polite"></span>
+            </div>
+            <div class="cd-toggles">
+              <label class="cd-toggle"><input type="checkbox" data-cd-bloco="citacao" checked> Citação</label>
+              <label class="cd-toggle"><input type="checkbox" data-cd-bloco="progresso" checked> Progresso</label>
+              <label class="cd-toggle"><input type="checkbox" data-cd-bloco="meta" checked> Meta</label>
+              <label class="cd-toggle"><input type="checkbox" data-cd-bloco="lugar" checked> Onde li</label>
+              <label class="cd-toggle"><input type="checkbox" data-cd-bloco="grade" checked> Grade do ano</label>
+            </div>
+          </div>
+          <div id="card-dia-corpo"><!-- Preenchido dinamicamente --></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Fechar</button>
+          <button type="button" class="btn btn-outline-primary" id="btn-compartilhar-card-dia">
+            <i class="fas fa-share-alt"></i> Compartilhar
+          </button>
+          <button type="button" class="btn btn-primary" id="btn-baixar-card-dia">
+            <i class="fas fa-download"></i> Baixar imagem
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Dependências -->
   <script src="https://unpkg.com/dexie@3.2.4/dist/dexie.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
@@ -2463,6 +2512,7 @@
   <script src="js/biblioteca.js"></script>
   <script src="js/estatisticas.js"></script>
   <script src="js/retrospectiva.js"></script>
+  <script src="js/card-dia.js"></script>
   <script src="js/calendario.js"></script>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="js/mapa.js"></script> 
