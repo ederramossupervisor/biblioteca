@@ -2453,21 +2453,22 @@
               <label class="cd-campo">Dia
                 <input type="date" id="cd-data">
               </label>
-              <div class="cd-campo">Foto do dia
+              <div class="cd-campo">Foto ou vídeo do dia
                 <div class="cd-foto-botoes">
                   <label class="btn btn-outline-primary" for="cd-foto-input">
-                    <i class="fas fa-camera me-1"></i><span id="cd-foto-rotulo">Adicionar foto</span>
+                    <i class="fas fa-camera me-1"></i><span id="cd-foto-rotulo">Adicionar foto ou vídeo</span>
                   </label>
-                  <input type="file" id="cd-foto-input" accept="image/*" class="d-none">
+                  <input type="file" id="cd-foto-input" accept="image/*,video/*" class="d-none">
                   <button type="button" class="btn btn-outline-secondary d-none" id="cd-foto-remover">
                     <i class="fas fa-trash-alt me-1"></i>Remover
                   </button>
                 </div>
               </div>
-              <label class="cd-campo cd-foto-posicao d-none" id="cd-foto-posicao-campo">Enquadramento da foto
-                <input type="range" id="cd-foto-posicao" min="0" max="100" step="1" value="50" aria-label="Posição vertical da foto">
+              <label class="cd-campo cd-foto-posicao d-none" id="cd-foto-posicao-campo">Enquadramento
+                <input type="range" id="cd-foto-posicao" min="0" max="100" step="1" value="50" aria-label="Posição vertical da foto ou do vídeo">
               </label>
             </div>
+            <p class="cd-midia-info d-none" id="cd-midia-info"></p>
             <div class="cd-toggles">
               <label class="cd-toggle"><input type="checkbox" data-cd-bloco="citacao" checked> Citação</label>
               <label class="cd-toggle"><input type="checkbox" data-cd-bloco="lugar" checked> Onde li</label>
@@ -2482,6 +2483,12 @@
           </button>
           <button type="button" class="btn btn-primary" id="btn-baixar-card-dia">
             <i class="fas fa-download"></i> Baixar imagem
+          </button>
+          <button type="button" class="btn btn-outline-primary d-none" id="btn-compartilhar-video-card-dia">
+            <i class="fas fa-share-alt"></i> Compartilhar vídeo
+          </button>
+          <button type="button" class="btn btn-primary d-none" id="btn-baixar-video-card-dia">
+            <i class="fas fa-film"></i> Baixar vídeo
           </button>
         </div>
       </div>

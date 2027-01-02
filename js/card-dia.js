@@ -1,10 +1,14 @@
 // Card do dia — stories diário da trajetória de leitura (pedido do Eder
 // em 01/01/2027; refeito no mesmo dia com pegada de rede social:
-// espaço para uma foto que ele tira/insere, "Dia X de 365" + data,
+// espaço para uma foto ou vídeo que ele tira/insere ("Tem como
+// colocar vídeo?", 01/01/2027 à noite), "Dia X de 365" + data,
 // livro que está lendo com progresso, citação do dia e "onde eu li"
 // discreto numa linhazinha. Sem grade do ano, sem meta, sem números
-// soltos). A foto fica só na geração do card — nunca é enviada nem
-// salva no servidor. Cartaz 540×960 renderizado em escala 2
+// soltos). Foto e vídeo ficam só na geração do card — nunca são
+// enviados nem salvos no servidor. Com vídeo, além do PNG (um frame)
+// dá para baixar/compartilhar o card animado: card estático via
+// html2canvas + frames do vídeo recortados na área da mídia, gravado
+// com canvas + MediaRecorder, mudo, até 15s (um story). Cartaz 540×960 renderizado em escala 2
 // (1080×1920), mesmo pipeline da retrospectiva. Proporção fixa 9:16 —
 // conteúdo longo cabe encolhendo fonte/espaçamentos, nunca esticando.
 const CardDia = (() => {
@@ -13,10 +17,14 @@ const CardDia = (() => {
   let dataSelecionada = null; // 'YYYY-MM-DD'
   const blocos = { citacao: true, lugar: true };
   const cacheCapasProxy = new Map();
-  // Foto inserida pelo usuário: dataUrl local + posição vertical do
-  // enquadramento (0 = topo, 100 = base). Não sai do aparelho.
-  let foto = null; // { dataUrl }
+  // Mídia inserida pelo usuário + posição vertical do enquadramento
+  // (0 = topo, 100 = base). Não sai do aparelho.
+  // foto: { tipo:'foto', dataUrl } · vídeo: { tipo:'video', url,
+  // duracao (s, pode ser null), nome } com url de objeto local.
+  let midia = null;
   let fotoPosY = 50;
+  const DURACAO_MAX_VIDEO = 15; // um story
+  let gravandoVideo = false;
 
   const esc = (v) => Util.escapeHTML(String(v ?? ''));
   const fmt = (n) => (Number(n) || 0).toLocaleString('pt-BR');
@@ -50,7 +58,12 @@ const CardDia = (() => {
       inputFoto.value = '';
       if (!arquivo) return;
       try {
-        foto = { dataUrl: await prepararFoto(arquivo) };
+        if ((arquivo.type || '').startsWith('video/')) {
+          midia = await prepararVideo(arquivo);
+        } else {
+          liberarMidia();
+          midia = { tipo: 'foto', dataUrl: await prepararFoto(arquivo) };
+        }
         fotoPosY = 50;
         const slider = document.getElementById('cd-foto-posicao');
         if (slider) slider.value = '50';
@@ -58,12 +71,13 @@ const CardDia = (() => {
         desenhar();
       } catch (e) {
         console.error(e);
-        Util.toast('Não consegui usar essa foto. Tente outra imagem.', 'warning');
+        Util.toast('Não consegui usar esse arquivo. Tente outra foto ou vídeo.', 'warning');
       }
     });
     const removerFoto = document.getElementById('cd-foto-remover');
     if (removerFoto) removerFoto.addEventListener('click', () => {
-      foto = null;
+      liberarMidia();
+      midia = null;
       atualizarControlesFoto();
       desenhar();
     });
@@ -71,25 +85,91 @@ const CardDia = (() => {
     if (slider) slider.addEventListener('input', () => {
       fotoPosY = Number(slider.value) || 50;
       // Ajuste ao vivo sem redesenhar tudo: só muda o enquadramento.
-      document.querySelectorAll('#cd-previa .cd-foto img').forEach((img) => {
-        img.style.objectPosition = '50% ' + fotoPosY + '%';
+      document.querySelectorAll('#cd-previa .cd-foto img, #cd-previa .cd-foto video').forEach((el) => {
+        el.style.objectPosition = '50% ' + fotoPosY + '%';
       });
     });
     const baixar = document.getElementById('btn-baixar-card-dia');
     if (baixar) baixar.addEventListener('click', () => gerarImagem('baixar'));
     const compartilhar = document.getElementById('btn-compartilhar-card-dia');
     if (compartilhar) compartilhar.addEventListener('click', () => gerarImagem('compartilhar'));
+    const baixarVideo = document.getElementById('btn-baixar-video-card-dia');
+    if (baixarVideo) baixarVideo.addEventListener('click', () => gerarVideo('baixar'));
+    const compartilharVideo = document.getElementById('btn-compartilhar-video-card-dia');
+    if (compartilharVideo) compartilharVideo.addEventListener('click', () => gerarVideo('compartilhar'));
     window.addEventListener('resize', ajustarPrevia);
   }
 
+  function liberarMidia() {
+    if (midia && midia.tipo === 'video' && midia.url) {
+      try { URL.revokeObjectURL(midia.url); } catch (e) { /* já liberada */ }
+    }
+  }
+
   function atualizarControlesFoto() {
-    const comFoto = !!foto;
+    const comMidia = !!midia;
+    const ehVideo = !!(midia && midia.tipo === 'video');
     const rotulo = document.getElementById('cd-foto-rotulo');
-    if (rotulo) rotulo.textContent = comFoto ? 'Trocar foto' : 'Adicionar foto';
+    if (rotulo) rotulo.textContent = comMidia
+      ? (ehVideo ? 'Trocar vídeo' : 'Trocar foto')
+      : 'Adicionar foto ou vídeo';
     const remover = document.getElementById('cd-foto-remover');
-    if (remover) remover.classList.toggle('d-none', !comFoto);
+    if (remover) remover.classList.toggle('d-none', !comMidia);
     const posicao = document.getElementById('cd-foto-posicao-campo');
-    if (posicao) posicao.classList.toggle('d-none', !comFoto);
+    if (posicao) posicao.classList.toggle('d-none', !comMidia);
+    ['btn-baixar-video-card-dia', 'btn-compartilhar-video-card-dia'].forEach((id) => {
+      const b = document.getElementById(id);
+      if (b) b.classList.toggle('d-none', !ehVideo);
+    });
+    const info = document.getElementById('cd-midia-info');
+    if (info) {
+      let texto = '';
+      if (ehVideo) {
+        const dur = midia.duracao;
+        if (dur && dur > DURACAO_MAX_VIDEO) {
+          texto = 'Vídeo de ' + Math.round(dur) + 's: o card animado usa os primeiros ' +
+            DURACAO_MAX_VIDEO + 's (um story) e sai mudo.';
+        } else if (dur) {
+          texto = 'Vídeo de ' + Math.max(1, Math.round(dur)) +
+            's: o card animado sai com essa duração, mudo.';
+        } else {
+          texto = 'O card animado sai mudo, com até ' + DURACAO_MAX_VIDEO + 's.';
+        }
+      }
+      info.textContent = texto;
+      info.classList.toggle('d-none', !texto);
+    }
+    definirBotoes(!!dadosAtual);
+  }
+
+  // Vídeo escolhido/tirado no celular: guarda só a url de objeto local
+  // e lê a duração dos metadados. Nada é enviado a servidor algum.
+  async function prepararVideo(arquivo) {
+    liberarMidia();
+    const url = URL.createObjectURL(arquivo);
+    const duracao = await new Promise((resolve) => {
+      const v = document.createElement('video');
+      v.muted = true; v.playsInline = true; v.preload = 'metadata';
+      let pronto = false;
+      const terminar = (valor) => { if (!pronto) { pronto = true; resolve(valor); } };
+      v.onloadedmetadata = () => {
+        if (isFinite(v.duration) && v.duration > 0) terminar(v.duration);
+        else {
+          // Alguns WebM gravados no aparelho vêm com duração infinita:
+          // pular para o fim força o navegador a calculá-la.
+          v.ontimeupdate = () => {
+            v.ontimeupdate = null;
+            terminar(isFinite(v.duration) && v.duration > 0 ? v.duration : null);
+          };
+          try { v.currentTime = Number.MAX_SAFE_INTEGER; } catch (e) { terminar(null); }
+          setTimeout(() => terminar(null), 2500);
+        }
+      };
+      v.onerror = () => terminar(null);
+      setTimeout(() => terminar(null), 4000);
+      v.src = url;
+    });
+    return { tipo: 'video', url, duracao, nome: arquivo.name || 'video' };
   }
 
   // Reduz a foto no próprio aparelho (lado maior ≤ 1440px, JPEG) para
@@ -152,8 +232,9 @@ const CardDia = (() => {
     return texto.charAt(0).toUpperCase() + texto.slice(1);
   }
 
-  // opcoes.previa: placeholder do espaço da foto só na prévia do modal,
-  // nunca no arquivo baixado/compartilhado.
+  // opcoes.previa: placeholder do espaço da mídia só na prévia do
+  // modal, nunca no arquivo. opcoes.frameDataUrl: frame do vídeo para
+  // o PNG e para a base estática do card animado.
   function cartaoHtml(d, opcoes) {
     const previa = !!(opcoes && opcoes.previa);
     const principal = d.livrosDia[0] || null;
@@ -164,10 +245,18 @@ const CardDia = (() => {
       : '';
 
     let fotoHtml = '';
-    if (foto) {
-      fotoHtml = `<div class="cd-foto"><img src="${foto.dataUrl}" alt="" style="object-position:50% ${fotoPosY}%"></div>`;
+    const frame = opcoes && opcoes.frameDataUrl;
+    if (frame) {
+      fotoHtml = `<div class="cd-foto"><img src="${frame}" alt="" style="object-position:50% ${fotoPosY}%"></div>`;
+    } else if (midia && midia.tipo === 'foto') {
+      fotoHtml = `<div class="cd-foto"><img src="${midia.dataUrl}" alt="" style="object-position:50% ${fotoPosY}%"></div>`;
+    } else if (midia && midia.tipo === 'video' && previa) {
+      fotoHtml = `<div class="cd-foto"><video src="${midia.url}" autoplay muted loop playsinline style="object-position:50% ${fotoPosY}%"></video></div>`;
+    } else if (midia && midia.tipo === 'video') {
+      // Base estática sem frame: área vazia, os frames entram por cima.
+      fotoHtml = '<div class="cd-foto"></div>';
     } else if (previa) {
-      fotoHtml = '<div class="cd-foto cd-foto-vazia"><span>📷<br>Espaço para a sua foto<br><small>Toque em “Adicionar foto” aqui em cima</small></span></div>';
+      fotoHtml = '<div class="cd-foto cd-foto-vazia"><span>📷<br>Espaço para a sua foto ou vídeo<br><small>Toque em “Adicionar foto ou vídeo” aqui em cima</small></span></div>';
     }
 
     let livroHtml;
@@ -207,7 +296,7 @@ const CardDia = (() => {
         (fonte ? `<div class="cd-citacao-fonte">${esc(fonte)}</div>` : '') + '</div>';
     }
 
-    return `<div class="cd-cartao${foto ? ' cd-com-foto' : ' cd-sem-foto'}">
+    return `<div class="cd-cartao${midia ? ' cd-com-foto' : ' cd-sem-foto'}">
       <div class="cd-cabecalho">
         <h2 class="cd-dia">Dia ${fmt(d.diaDoAno)} de ${fmt(d.totalDiasAno)}</h2>
         <div class="cd-data">${esc(dataExtenso(d.data))}</div>
@@ -238,7 +327,9 @@ const CardDia = (() => {
     corpo.innerHTML =
       '<div class="cd-previa" id="cd-previa"><div class="cd-previa-escala" id="cd-previa-escala">' +
       cartaoHtml(dadosAtual, { previa: true }) + '</div></div>' +
-      '<p class="cd-ajuda">Imagem em 1080×1920, pronta para os Stories. A foto fica só no seu aparelho.</p>';
+      '<p class="cd-ajuda">' + (midia && midia.tipo === 'video'
+        ? 'Imagem ou vídeo em 1080×1920, prontos para os Stories. O vídeo sai mudo e fica só no seu aparelho.'
+        : 'Imagem em 1080×1920, pronta para os Stories. A foto fica só no seu aparelho.') + '</p>';
     ajustarParaCaber(corpo.querySelector('.cd-cartao'));
     requestAnimationFrame(ajustarPrevia);
     definirBotoes(true);
@@ -258,7 +349,12 @@ const CardDia = (() => {
   function definirBotoes(ativo) {
     ['btn-baixar-card-dia', 'btn-compartilhar-card-dia'].forEach((id) => {
       const b = document.getElementById(id);
-      if (b) b.disabled = !ativo;
+      if (b) b.disabled = !ativo || gravandoVideo;
+    });
+    const ehVideo = !!(midia && midia.tipo === 'video');
+    ['btn-baixar-video-card-dia', 'btn-compartilhar-video-card-dia'].forEach((id) => {
+      const b = document.getElementById(id);
+      if (b) b.disabled = !ativo || !ehVideo || gravandoVideo;
     });
   }
 
@@ -299,6 +395,33 @@ const CardDia = (() => {
     }));
   }
 
+  // Frame atual do vídeo (o da prévia, se estiver tocando) como imagem,
+  // para o PNG sair com o momento que ele está vendo.
+  async function capturarFrameVideo() {
+    if (!midia || midia.tipo !== 'video') return null;
+    let v = document.querySelector('#cd-previa .cd-foto video');
+    let temporario = false;
+    if (!v || !v.videoWidth) {
+      v = document.createElement('video');
+      v.muted = true; v.playsInline = true; v.preload = 'auto';
+      v.src = midia.url;
+      temporario = true;
+      await new Promise((resolve) => {
+        v.onloadeddata = resolve; v.onerror = resolve;
+        setTimeout(resolve, 4000);
+      });
+      try { v.currentTime = Math.min(0.1, (midia.duracao || 1) / 2); } catch (e) { /* fica no início */ }
+      await new Promise((resolve) => {
+        v.onseeked = resolve; setTimeout(resolve, 1500);
+      });
+    }
+    if (!v.videoWidth) return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = v.videoWidth; canvas.height = v.videoHeight;
+    canvas.getContext('2d').drawImage(v, 0, 0);
+    return canvas.toDataURL('image/jpeg', 0.9);
+  }
+
   async function gerarImagem(modo) {
     if (!dadosAtual) return;
     if (typeof html2canvas === 'undefined') {
@@ -312,7 +435,9 @@ const CardDia = (() => {
     if (botao) botao.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Gerando...';
     const palco = document.createElement('div');
     palco.className = 'cd-palco';
-    palco.innerHTML = cartaoHtml(dadosAtual); // sem placeholder: arquivo limpo
+    const frame = (midia && midia.tipo === 'video')
+      ? await capturarFrameVideo().catch(() => null) : null;
+    palco.innerHTML = cartaoHtml(dadosAtual, { frameDataUrl: frame }); // sem placeholder: arquivo limpo
     document.body.appendChild(palco);
     try {
       const clone = palco.querySelector('.cd-cartao');
@@ -349,6 +474,200 @@ const CardDia = (() => {
     }
   }
 
+  // ---------- Card animado (vídeo) ----------
+  // Base estática do card (html2canvas, área da mídia vazia) + frames
+  // do vídeo do usuário recortados nessa área, gravados com canvas +
+  // MediaRecorder. Mudo sempre: é um story de leitura e o áudio do
+  // ambiente raramente ajuda; sem toggle para não prometer o que o
+  // navegador pode não entregar. Duração: a do vídeo, limitada a 15s
+  // (um story); vídeo mais curto sai com a própria duração, sem
+  // esticar em loop artificial.
+  function formatoVideoCard() {
+    if (typeof Retrospectiva !== 'undefined' && Retrospectiva._video &&
+        Retrospectiva._video.escolherMimeVideo &&
+        typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported) {
+      return Retrospectiva._video.escolherMimeVideo((m) => MediaRecorder.isTypeSupported(m));
+    }
+    if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) return null;
+    const candidatos = [
+      { mime: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', extensao: 'mp4' },
+      { mime: 'video/mp4', extensao: 'mp4' },
+      { mime: 'video/webm;codecs=vp9', extensao: 'webm' },
+      { mime: 'video/webm', extensao: 'webm' }
+    ];
+    return candidatos.find((c) => {
+      try { return !!MediaRecorder.isTypeSupported(c.mime); } catch (e) { return false; }
+    }) || null;
+  }
+
+  function desenharVideoCover(ctx, v, x, y, largura, altura, posY) {
+    const escala = Math.max(largura / v.videoWidth, altura / v.videoHeight);
+    const dw = v.videoWidth * escala, dh = v.videoHeight * escala;
+    const dx = x + (largura - dw) / 2;
+    const dy = y + (altura - dh) * (posY / 100);
+    ctx.save();
+    ctx.beginPath();
+    const r = 36; // 18px do cartaz em escala 2
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + largura, y, x + largura, y + altura, r);
+    ctx.arcTo(x + largura, y + altura, x, y + altura, r);
+    ctx.arcTo(x, y + altura, x, y, r);
+    ctx.arcTo(x, y, x + largura, y, r);
+    ctx.closePath();
+    ctx.clip();
+    ctx.drawImage(v, dx, dy, dw, dh);
+    ctx.restore();
+  }
+
+  async function gerarVideo(modo) {
+    if (!dadosAtual || !midia || midia.tipo !== 'video' || gravandoVideo) return;
+    if (typeof html2canvas === 'undefined') {
+      Util.toast('Biblioteca de imagem não carregada. Tente recarregar a página.', 'warning');
+      return;
+    }
+    const formato = formatoVideoCard();
+    const testeCanvas = document.createElement('canvas');
+    if (!formato || !testeCanvas.captureStream) {
+      Util.toast('Este navegador não grava vídeo aqui. Baixe a imagem do card.', 'warning');
+      return;
+    }
+    const duracao = Math.min(midia.duracao || DURACAO_MAX_VIDEO, DURACAO_MAX_VIDEO);
+    const botao = document.getElementById(modo === 'compartilhar'
+      ? 'btn-compartilhar-video-card-dia' : 'btn-baixar-video-card-dia');
+    const textoOriginal = botao ? botao.innerHTML : '';
+    gravandoVideo = true;
+    definirBotoes(true);
+    const progresso = (texto) => {
+      if (botao) botao.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> ' + texto;
+    };
+    progresso('Preparando…');
+    const palco = document.createElement('div');
+    palco.className = 'cd-palco';
+    palco.innerHTML = cartaoHtml(dadosAtual); // área da mídia vazia
+    document.body.appendChild(palco);
+    let cancelado = false;
+    const aoOcultar = () => { if (document.hidden) cancelado = true; };
+    document.addEventListener('visibilitychange', aoOcultar);
+    try {
+      const clone = palco.querySelector('.cd-cartao');
+      await prepararCapas(clone);
+      if (document.fonts && document.fonts.ready) await document.fonts.ready;
+      ajustarParaCaber(clone);
+      const areaMidia = clone.querySelector('.cd-foto');
+      const retCartao = clone.getBoundingClientRect();
+      const retMidia = areaMidia.getBoundingClientRect();
+      const retangulo = {
+        x: (retMidia.left - retCartao.left) * 2,
+        y: (retMidia.top - retCartao.top) * 2,
+        largura: retMidia.width * 2,
+        altura: retMidia.height * 2
+      };
+      const base = await html2canvas(clone, {
+        backgroundColor: null, scale: 2, useCORS: true, allowTaint: false,
+        width: LARGURA, height: ALTURA, windowWidth: LARGURA, windowHeight: ALTURA
+      });
+      palco.remove();
+
+      const v = document.createElement('video');
+      v.muted = true; v.playsInline = true; v.preload = 'auto';
+      v.src = midia.url;
+      await new Promise((resolve, reject) => {
+        v.onloadeddata = resolve;
+        v.onerror = () => reject(new Error('Não consegui ler o vídeo.'));
+        setTimeout(() => reject(new Error('Não consegui ler o vídeo.')), 8000);
+      });
+
+      const canvas = document.createElement('canvas');
+      canvas.width = LARGURA * 2; canvas.height = ALTURA * 2;
+      const ctx = canvas.getContext('2d');
+      const desenharQuadro = () => {
+        ctx.drawImage(base, 0, 0);
+        if (v.videoWidth) {
+          desenharVideoCover(ctx, v, retangulo.x, retangulo.y,
+            retangulo.largura, retangulo.altura, fotoPosY);
+        }
+      };
+      desenharQuadro();
+
+      const stream = canvas.captureStream(30);
+      const gravador = new MediaRecorder(stream, {
+        mimeType: formato.mime, videoBitsPerSecond: 8000000
+      });
+      const pedacos = [];
+      gravador.ondataavailable = (e) => { if (e.data && e.data.size) pedacos.push(e.data); };
+      const gravacao = new Promise((resolve, reject) => {
+        gravador.onstop = resolve;
+        gravador.onerror = () => reject(new Error('Erro ao gravar o vídeo.'));
+      });
+
+      v.currentTime = 0;
+      await v.play();
+      const inicio = performance.now();
+      gravador.start(250);
+      await new Promise((resolve) => {
+        const passo = () => {
+          const decorrido = (performance.now() - inicio) / 1000;
+          desenharQuadro();
+          progresso('Gravando ' + Math.min(duracao, decorrido).toFixed(0) +
+            's de ' + Math.ceil(duracao) + 's… deixe esta tela aberta');
+          if (cancelado || decorrido >= duracao || v.ended) { resolve(); return; }
+          requestAnimationFrame(passo);
+        };
+        requestAnimationFrame(passo);
+      });
+      const segundosGravados = (performance.now() - inicio) / 1000;
+      try { v.pause(); } catch (e) { /* já pausado */ }
+      if (gravador.state !== 'inactive') gravador.stop();
+      await gravacao;
+
+      if (cancelado) {
+        Util.toast('Geração do vídeo cancelada porque a tela foi ocultada. ' +
+          'Deixe esta tela aberta e tente de novo.', 'warning');
+        return;
+      }
+      // Nunca entregar arquivo parcial em silêncio.
+      if (segundosGravados < duracao - 1.5) {
+        Util.toast('A geração foi interrompida no meio e o vídeo sairia incompleto. ' +
+          'Deixe esta tela aberta e tente de novo.', 'warning');
+        return;
+      }
+      const tipo = formato.mime.split(';')[0];
+      let blob = new Blob(pedacos, { type: tipo });
+      if (typeof Retrospectiva !== 'undefined' && Retrospectiva._video &&
+          Retrospectiva._video.corrigirDuracaoVideo) {
+        blob = await Retrospectiva._video.corrigirDuracaoVideo(blob, formato, duracao);
+      }
+      if (!blob.size) throw new Error('Erro ao gerar o vídeo.');
+      const nomeArquivo = 'card-do-dia-' + dadosAtual.data + '.' + formato.extensao;
+      const arquivo = new File([blob], nomeArquivo, { type: tipo });
+      const avisoWebm = formato.extensao === 'webm'
+        ? ' Saiu em WebM porque este navegador não grava MP4 — se o Instagram recusar, baixe a imagem.'
+        : '';
+      if (modo === 'compartilhar' && navigator.canShare && navigator.canShare({ files: [arquivo] })) {
+        await navigator.share({ files: [arquivo], title: 'Dia ' + dadosAtual.diaDoAno + ' de ' + dadosAtual.totalDiasAno });
+        if (avisoWebm) Util.toast('Vídeo compartilhado.' + avisoWebm, 'warning');
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = nomeArquivo; a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        Util.toast((modo === 'compartilhar'
+          ? 'Compartilhamento não disponível aqui — vídeo baixado.'
+          : 'Vídeo baixado!') + avisoWebm, avisoWebm ? 'warning' : 'success');
+      }
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+      console.error(e);
+      Util.toast((e && e.message) || 'Erro ao gerar o vídeo. Baixe a imagem do card.', 'danger');
+    } finally {
+      document.removeEventListener('visibilitychange', aoOcultar);
+      palco.remove();
+      gravandoVideo = false;
+      if (botao) botao.innerHTML = textoOriginal;
+      definirBotoes(!!dadosAtual);
+    }
+  }
+
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', init);
   } else {
@@ -357,6 +676,9 @@ const CardDia = (() => {
 
   return {
     init, _cartaoHtml: cartaoHtml, _ajustarParaCaber: ajustarParaCaber,
-    _definirFoto: (dataUrl, posY) => { foto = dataUrl ? { dataUrl } : null; if (posY !== undefined) fotoPosY = posY; }
+    _definirFoto: (dataUrl, posY) => { midia = dataUrl ? { tipo: 'foto', dataUrl } : null; if (posY !== undefined) fotoPosY = posY; },
+    _definirVideo: (url, duracao, posY) => { midia = url ? { tipo: 'video', url, duracao: duracao || null } : null; if (posY !== undefined) fotoPosY = posY; atualizarControlesFoto(); },
+    _gerarVideo: gerarVideo, _gerarImagem: gerarImagem,
+    _definirDados: (dados) => { dadosAtual = dados; }
   };
 })();
