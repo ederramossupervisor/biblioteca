@@ -297,19 +297,21 @@ const Configuracoes = (() => {
     Util.setPreference('corAutomatica', corAutomatica);
     Util.setPreference('corPrimaria', cor);
 
-    if (corAutomatica && typeof TemaSazonal !== 'undefined') {
+    if (typeof Temas !== 'undefined' && Temas.atual() !== 'atual') {
+      // Tema completo ativo: cor e claro/escuro daqui ficam guardados
+      // para quando voltar ao tema Atual.
+    } else if (corAutomatica && typeof TemaSazonal !== 'undefined') {
       // Deixa o módulo sazonal decidir a cor da hora atual.
       TemaSazonal.aplicarCorPorHora();
     } else {
       document.documentElement.style.setProperty('--primary', cor);
     }
 
-    if (tema === 'dark') {
-      document.body.classList.add('dark-mode');
-    } else {
-      document.body.classList.remove('dark-mode');
-    }
     Util.setPreference('darkMode', tema === 'dark');
+    if (typeof Temas === 'undefined' || Temas.atual() === 'atual') {
+      document.body.classList.toggle('dark-mode', tema === 'dark');
+      document.body.classList.toggle('light-mode', tema !== 'dark');
+    }
   }
 
   return { init };

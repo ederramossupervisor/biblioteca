@@ -15,6 +15,8 @@ const TemaSazonal = (() => {
 
   function aplicarCorPorHora() {
     if (!corAutomaticaAtiva()) return;
+    // Nos temas completos quem manda é a paleta do tema.
+    if (typeof Temas !== 'undefined' && Temas.atual() !== 'atual') return;
 
     const hora = new Date().getHours();
     let corPrimaria;

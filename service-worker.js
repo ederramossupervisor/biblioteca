@@ -1,5 +1,5 @@
 // Calixteca – Service Worker (shell completo + cache sob demanda para libs pesadas + cache de imagens/capas + notificação do cronômetro)
-const CACHE_NAME = 'leituras-v56';
+const CACHE_NAME = 'leituras-v57';
 const RUNTIME_CACHE_NAME = 'leituras-runtime-v15';
 
 // App shell: tudo que o app precisa pra funcionar offline logo de cara.
@@ -33,6 +33,7 @@ const ASSETS = [
   './css/splash.css',
   './css/login.css',
   './css/instalar-app.css',
+  './css/temas.css',
   './js/instalar-app.js',
   './js/supabase-client.js',
   './js/perfil.js',
@@ -64,6 +65,7 @@ const ASSETS = [
   './js/desejos.js',
   './js/exportar.js',
   './js/configuracoes.js',
+  './js/temas.js',
   './js/tema-sazonal.js',
   './js/sync-status.js',
   './js/lembretes.js',

@@ -1533,11 +1533,16 @@ const Retrospectiva = (() => {
   // exatamente o mesmo desenho: desenharQuadro(ctx, resumo, cenas, tempo).
   // Cena sem dado não entra; as barrinhas de progresso se ajustam.
   const VIDEO = { largura: 1080, altura: 1920 };
-  const CORES_VIDEO = {
+  // Paleta do vídeo segue o tema completo ativo (js/temas.js);
+  // sem Temas, vale a paleta de sempre.
+  let CORES_VIDEO = {
     fundoTopo: '#46543F', fundoBase: '#2B2721', texto: '#FFFEFB',
     textoSuave: '#E7EBE3', textoFraco: '#C9D2C2', dourado: '#E3B341',
     cartao: 'rgba(255,254,251,0.09)', borda: 'rgba(255,254,251,0.16)'
   };
+  function atualizarCoresVideo() {
+    if (typeof Temas !== 'undefined' && Temas.poster) CORES_VIDEO = Temas.poster();
+  }
   const MESES_LONGOS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
     'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
   const DIAS_SEMANA = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira',
@@ -1625,7 +1630,10 @@ const Retrospectiva = (() => {
   const entrada = (local, atraso, duracao) => suavizar((local - (atraso || 0)) / (duracao || 0.7));
 
   function fonteVideo(tamanho, peso, display, estilo) {
-    const familia = display ? "'Lora', Georgia, serif" : "'Inter', system-ui, sans-serif";
+    const paleta = (typeof Temas !== 'undefined' && Temas.poster) ? Temas.poster() : null;
+    const familia = paleta
+      ? (display ? paleta.fonteTitulo : paleta.fonteTexto)
+      : (display ? "'Lora', Georgia, serif" : "'Inter', system-ui, sans-serif");
     return (estilo ? estilo + ' ' : '') + (peso || 400) + ' ' + tamanho + 'px ' + familia;
   }
 
@@ -3361,6 +3369,7 @@ const Retrospectiva = (() => {
   // Desenha um quadro completo do vídeo no instante `tempo` (segundos).
   // contexto: { nome, marca, imagens: Map url->img, logo: img|null }.
   function desenharQuadro(ctx, resumo, cenas, tempo, contexto) {
+    atualizarCoresVideo();
     contexto = contexto || {};
     contexto = {
       nome: limpo(contexto.nome), marca: limpo(contexto.marca) || marcaDe(resumo),

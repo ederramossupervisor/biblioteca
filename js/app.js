@@ -71,6 +71,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Inicializa módulos básicos (independente da splash)
   initNavegacao();
   initTema();
+  if (typeof Temas !== 'undefined') Temas.sincronizarConta();
 
   // Lembrete de leitura (só se o usuário tiver ativado em Configurações e
   // concedido permissão de notificação)
@@ -265,12 +266,15 @@ function initTema() {
   const toggleMobileTop = document.getElementById('theme-toggle-mobile-top');
 
   const saved = Util.getPreference('darkMode', false);
-  if (saved) body.classList.add('dark-mode');
+  if (typeof Temas === 'undefined' || Temas.atual() === 'atual') {
+    body.classList.toggle('dark-mode', !!saved);
+    body.classList.toggle('light-mode', !saved);
+  }
 
   // Se o usuário desligou a cor automática por horário, aplica a cor
   // manual salva já no carregamento (senão TemaSazonal.js sobrescreveria).
   const corAutomatica = Util.getPreference('corAutomatica', true);
-  if (!corAutomatica) {
+  if (!corAutomatica && (typeof Temas === 'undefined' || Temas.atual() === 'atual')) {
     const corSalva = Util.getPreference('corPrimaria', null);
     if (corSalva) document.documentElement.style.setProperty('--primary', corSalva);
   }
@@ -295,7 +299,17 @@ function initTema() {
   [toggleDesktop, toggleMobileOffcanvas, toggleMobileTop].forEach(btn => {
     if (btn) {
       btn.addEventListener('click', () => {
+        // Claro/escuro é do tema Atual: tocar aqui saindo de outro
+        // tema volta ao Atual já no modo escolhido.
+        if (typeof Temas !== 'undefined' && Temas.atual() !== 'atual') {
+          const querEscuro = !body.classList.contains('dark-mode');
+          Util.setPreference('darkMode', querEscuro);
+          Temas.escolher('atual');
+          atualizarTodos();
+          return;
+        }
         body.classList.toggle('dark-mode');
+        body.classList.toggle('light-mode', !body.classList.contains('dark-mode'));
         Util.setPreference('darkMode', body.classList.contains('dark-mode'));
         atualizarTodos();
         window.dispatchEvent(new CustomEvent('calixteca:tema-alterado', {

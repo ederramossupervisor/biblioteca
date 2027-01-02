@@ -8,6 +8,17 @@
   <meta name="apple-mobile-web-app-title" content="Leitura">
   <!-- ícone da aba e título são ajustados por js/perfil.js conforme o perfil de cada pessoa -->
   <link rel="manifest" href="manifest.json">
+  <script>
+    // Tema completo salvo neste aparelho (cópia local, separada por conta):
+    // aplicado antes do CSS para não piscar o tema errado ao abrir.
+    try {
+      var uidTema = localStorage.getItem('leituras_uid') || 'anon';
+      var temaSalvo = JSON.parse(localStorage.getItem('u_' + uidTema + '__leitura_temaCompleto') || 'null');
+      if (['atual','biblioteca','papel','meia-noite'].indexOf(temaSalvo) >= 0) {
+        document.documentElement.dataset.tema = temaSalvo;
+      }
+    } catch (e) { /* sem cópia local: tema atual */ }
+  </script>
   <link rel="apple-touch-icon" href="img/icons/icon-192x192.png">
   <!-- Badge de instalação: no head para capturar o beforeinstallprompt cedo -->
   <script src="js/instalar-app.js"></script>
@@ -24,7 +35,7 @@
   <!-- Google Fonts (13 fontes do leitor) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Crimson+Text:ital,wght@0,400;0,600;1,400&family=Fira+Code:wght@400;500&family=Inter:wght@400;500;600&family=Lato:ital,wght@0,400;0,700;1,400&family=Lora:ital,wght@0,400;0,600;1,400&family=Merriweather:ital,wght@0,300;0,400;0,700;1,300&family=Montserrat:wght@400;500;600&family=Nunito:wght@400;600&family=Open+Sans:ital,wght@0,400;0,600;1,400&family=PT+Serif:ital,wght@0,400;0,700;1,400&family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Roboto:ital,wght@0,400;0,500;1,400&family=Vollkorn:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Crimson+Text:ital,wght@0,400;0,600;1,400&family=Fira+Code:wght@400;500&family=Inter:wght@400;500;600&family=Lato:ital,wght@0,400;0,700;1,400&family=Lora:ital,wght@0,400;0,600;1,400&family=Merriweather:ital,wght@0,300;0,400;0,700;1,300&family=Montserrat:wght@400;500;600&family=Nunito:wght@400;600&family=Open+Sans:ital,wght@0,400;0,600;1,400&family=PT+Serif:ital,wght@0,400;0,700;1,400&family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Roboto:ital,wght@0,400;0,500;1,400&family=Special+Elite&family=Vollkorn:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
   
   <!-- Fonte para Dislexia -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/open-dyslexic@1.0.3/open-dyslexic.css">
@@ -56,6 +67,7 @@
   <link rel="stylesheet" href="css/dark-mode.css">
   <link rel="stylesheet" href="css/login.css">
   <link rel="stylesheet" href="css/instalar-app.css">
+  <link rel="stylesheet" href="css/temas.css">
   <link rel="preload" as="image" href="img/fundo-splash.png">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 </head>
@@ -1959,11 +1971,38 @@
       <!-- Aparência -->
       <div class="card mb-4 shadow-sm">
         <div class="card-header fw-bold"><i class="fas fa-palette me-2"></i>Aparência</div>
-        <div class="card-body d-flex align-items-center justify-content-between flex-wrap gap-2">
-          <span>Alternar entre modo claro e escuro</span>
-          <button id="theme-toggle" class="btn btn-outline-secondary">
-            <i class="fas fa-moon"></i> <span class="ms-1">Modo escuro</span>
-          </button>
+        <div class="card-body">
+          <p class="small text-muted mb-3">Um tema muda cores, fontes, formatos dos cards e dos selos — no aplicativo e nos cards que você compartilha. Fica salvo na sua conta; cada pessoa pode usar o seu.</p>
+          <div class="temas-grade" role="group" aria-label="Escolher tema">
+            <button type="button" class="tema-opcao" data-tema-opcao="atual" aria-pressed="true">
+              <span class="tema-previa tp-atual"><span class="tp-titulo">Dia 1 de 365</span><span class="tp-linha" style="width:72%"></span><span class="tp-selo">Conquista</span></span>
+              <span class="tema-opcao-nome">Atual</span>
+              <span class="tema-opcao-desc">Verde e dourado, claro ou escuro</span>
+            </button>
+            <button type="button" class="tema-opcao" data-tema-opcao="biblioteca" aria-pressed="false">
+              <span class="tema-previa tp-biblioteca"><span class="tp-titulo">Dia 1 de 365</span><span class="tp-linha" style="width:72%"></span><span class="tp-selo">Ex-libris</span></span>
+              <span class="tema-opcao-nome">Biblioteca antiga</span>
+              <span class="tema-opcao-desc">Couro, dourado e serifada clássica</span>
+            </button>
+            <button type="button" class="tema-opcao" data-tema-opcao="papel" aria-pressed="false">
+              <span class="tema-previa tp-papel"><span class="tp-titulo">Dia 1 de 365</span><span class="tp-linha" style="width:72%"></span><span class="tp-selo">Carimbo</span></span>
+              <span class="tema-opcao-nome">Papel e tinta</span>
+              <span class="tema-opcao-desc">Creme, tinta e máquina de escrever</span>
+            </button>
+            <button type="button" class="tema-opcao" data-tema-opcao="meia-noite" aria-pressed="false">
+              <span class="tema-previa tp-meia-noite"><span class="tp-titulo">Dia 1 de 365</span><span class="tp-linha" style="width:72%"></span><span class="tp-selo">✦ Conquista</span></span>
+              <span class="tema-opcao-nome">Meia-noite</span>
+              <span class="tema-opcao-desc">Azul profundo, cantos redondos, estrelas</span>
+            </button>
+          </div>
+          <small class="text-muted d-block mt-2" id="temas-status" aria-live="polite"></small>
+          <hr>
+          <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <span>Modo claro ou escuro <small class="text-muted">(vale para o tema Atual)</small></span>
+            <button id="theme-toggle" class="btn btn-outline-secondary">
+              <i class="fas fa-moon"></i> <span class="ms-1">Modo escuro</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -2535,6 +2574,7 @@
   <script src="js/desejos.js"></script>
   <script src="js/exportar.js"></script>
   <script src="js/configuracoes.js"></script>
+  <script src="js/temas.js"></script>
   <script src="js/tema-sazonal.js"></script>
   <script src="js/sync-status.js"></script>
   <script src="js/lembretes.js"></script>
