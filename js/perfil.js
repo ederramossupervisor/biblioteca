@@ -34,6 +34,7 @@ const Perfil = (() => {
   function normalizar(p) {
     const n = { ...PADRAO, ...(p || {}) };
     if (!n.icone || n.icone === 'livro') n.icone = PADRAO.icone;
+    if (n.icone.startsWith('arte:') && !(typeof IconesArte !== 'undefined' && IconesArte.existe(n.icone.slice(5)))) n.icone = PADRAO.icone;
     n.nome_app = String(n.nome_app || PADRAO.nome_app).trim().slice(0, 30) || PADRAO.nome_app;
     return n;
   }
@@ -97,6 +98,14 @@ const Perfil = (() => {
     const c = document.createElement('canvas');
     c.width = c.height = tamanho;
     const ctx = c.getContext('2d');
+
+    if (p.icone.startsWith('arte:') && typeof IconesArte !== 'undefined') {
+      try {
+        const img = await carregarImagem(IconesArte.dataURL(p.icone.slice(5)));
+        ctx.drawImage(img, 0, 0, tamanho, tamanho);
+        return c.toDataURL('image/png');
+      } catch (e) { /* cai para o emoji padrão */ }
+    }
 
     if (p.icone.startsWith('img:')) {
       try {
@@ -182,6 +191,9 @@ const Perfil = (() => {
     if (!img || !rascunho) return;
     img.src = await iconeDataURL({ ...rascunho, nome_app: el('perfil-nome').value || atual.nome_app }, 128);
     el('perfil-previa-nome').textContent = (el('perfil-nome').value || '').trim() || atual.nome_app;
+    document.querySelectorAll('#perfil-artes .perfil-arte').forEach((b) => {
+      b.classList.toggle('ativo', rascunho.icone === 'arte:' + b.dataset.arte);
+    });
     document.querySelectorAll('#perfil-emojis .perfil-emoji').forEach((b) => {
       b.classList.toggle('ativo', rascunho.icone === 'emoji:' + b.dataset.emoji);
     });
@@ -218,6 +230,16 @@ const Perfil = (() => {
     if (!telaPronta) {
       telaPronta = true;
 
+      if (el('perfil-artes') && typeof IconesArte !== 'undefined') {
+        el('perfil-artes').innerHTML = IconesArte.lista.map((a) =>
+          `<button type="button" class="perfil-arte" data-arte="${a.id}" aria-label="Ícone ${a.nome}" title="${a.nome}"><img src="${IconesArte.dataURL(a.id)}" alt="" width="56" height="56"></button>`).join('');
+        el('perfil-artes').addEventListener('click', (ev) => {
+          const b = ev.target.closest('.perfil-arte');
+          if (!b) return;
+          rascunho.icone = 'arte:' + b.dataset.arte;
+          atualizarPrevia();
+        });
+      }
       el('perfil-emojis').innerHTML = EMOJIS.map((e) =>
         `<button type="button" class="perfil-emoji" data-emoji="${e}" aria-label="Ícone ${e}">${e}</button>`).join('');
       el('perfil-cores').innerHTML = CORES.map((c) =>
@@ -233,12 +255,12 @@ const Perfil = (() => {
         const b = ev.target.closest('.perfil-cor');
         if (!b) return;
         rascunho.cor_primaria = b.dataset.cor;
-        if (!rascunho.icone.startsWith('emoji:')) rascunho.icone = PADRAO.icone;
+        if (rascunho.icone.startsWith('img:')) rascunho.icone = PADRAO.icone;
         atualizarPrevia();
       });
       el('perfil-cor-livre').addEventListener('input', (ev) => {
         rascunho.cor_primaria = ev.target.value;
-        if (!rascunho.icone.startsWith('emoji:')) rascunho.icone = PADRAO.icone;
+        if (rascunho.icone.startsWith('img:')) rascunho.icone = PADRAO.icone;
         atualizarPrevia();
       });
       el('perfil-nome').addEventListener('input', atualizarPrevia);

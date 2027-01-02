@@ -63,3 +63,8 @@ body.auth-aberta #auth-overlay{visibility:visible}
 .cp-opcao.vencedora{border-color:#198754;background:rgba(25,135,84,.1)}
 .cp-form-linha .btn{flex:0 0 auto;white-space:nowrap}
 .cp-form-linha .form-control,.cp-form-linha .form-select{min-width:0}
+
+.perfil-artes{display:flex;flex-wrap:wrap;gap:8px}
+.perfil-arte{width:64px;height:64px;padding:0;border:3px solid transparent;border-radius:16px;background:none;overflow:hidden;line-height:0}
+.perfil-arte img{width:100%;height:100%;border-radius:13px;display:block}
+.perfil-arte.ativo{border-color:var(--bs-primary,#6366f1)}
