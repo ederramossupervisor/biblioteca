@@ -1454,3 +1454,27 @@ html[data-tema="vitral"] #cartao-citacao { font-family: 'Lora', Georgia, serif !
 html[data-tema="cafe"] #cartao-citacao { font-family: 'Quicksand', system-ui, sans-serif !important; border-radius: 20px; border: 2px dashed rgba(166,106,51,0.65); }
 html[data-tema="outono"] #cartao-citacao { font-family: 'Fraunces', Georgia, serif !important; border-radius: 18px 6px 18px 6px; border: 1.5px solid rgba(166,75,31,0.6); }
 html[data-tema="aurora"] #cartao-citacao { font-family: 'Comfortaa', system-ui, sans-serif !important; border-radius: 28px; border: 1.5px solid rgba(217,93,106,0.55); }
+
+/* ============================================================
+   Selo de status sobre a capa sem reticências (v60)
+   Na grade de 3 colunas do celular a capa tem ~106-127px e
+   temas com fonte larga, caixa-alta, letter-spacing e símbolo
+   (✦/☕/🍂/☼/❧) faziam "FINALIZADO"/"ABANDONADO" passar da
+   largura da capa e cortar com "…". A fonte do selo agora é
+   proporcional à largura da capa (cqi, com .livro-capa-wrap
+   como container em biblioteca.css), com respiro lateral e
+   letter-spacing menores só sobre a capa: a palavra inteira
+   cabe em todos os temas e status, sem perder o fundo sólido
+   da v58 nem a cara de cada tema.
+   ============================================================ */
+.livro-status-sobre-capa .badge.livro-status,
+html[data-tema] .livro-status-sobre-capa .badge {
+  font-size: 0.58rem;
+  font-size: clamp(0.44rem, 7.8cqi, 0.68rem);
+  letter-spacing: 0.02em;
+  padding-inline: 0.5em;
+  text-overflow: clip;
+}
+/* Status sem classe própria (ex.: "Sem status" = bg-primary) herdava
+   o branco do dark-mode sobre fundo claro de tema (Noir). */
+html[data-tema] .badge.livro-status { color: var(--tema-badge-cor) !important; }

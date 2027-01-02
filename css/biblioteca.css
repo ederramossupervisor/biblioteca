@@ -166,7 +166,7 @@ body.dark-mode .chip-contador { color: var(--primary); }
   outline: 3px solid var(--primary); outline-offset: 2px;
 }
 .livro-card-grade { display: flex; flex-direction: column; min-width: 0; height: 100%; }
-.livro-capa-wrap { position: relative; }
+.livro-capa-wrap { position: relative; container-type: inline-size; }
 .livro-capa {
   aspect-ratio: 2 / 3; width: 100%; overflow: hidden;
   background: var(--bg-secondary);
