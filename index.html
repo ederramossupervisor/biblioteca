@@ -14,7 +14,7 @@
     try {
       var uidTema = localStorage.getItem('leituras_uid') || 'anon';
       var temaSalvo = JSON.parse(localStorage.getItem('u_' + uidTema + '__leitura_temaCompleto') || 'null');
-      if (['atual','biblioteca','papel','meia-noite','mar','sertao','jardim','noir'].indexOf(temaSalvo) >= 0) {
+      if (['atual','biblioteca','papel','meia-noite','mar','sertao','jardim','noir','cordel','ficcao','vitral','cafe','outono','aurora'].indexOf(temaSalvo) >= 0) {
         document.documentElement.dataset.tema = temaSalvo;
       }
     } catch (e) { /* sem cópia local: tema atual */ }
@@ -35,7 +35,7 @@
   <!-- Google Fonts (13 fontes do leitor) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Crimson+Text:ital,wght@0,400;0,600;1,400&family=Fira+Code:wght@400;500&family=IM+Fell+English:ital@0;1&family=Inter:wght@400;500;600&family=Marcellus&family=Lato:ital,wght@0,400;0,700;1,400&family=Lora:ital,wght@0,400;0,600;1,400&family=Merriweather:ital,wght@0,300;0,400;0,700;1,300&family=Montserrat:wght@400;500;600&family=Nunito:wght@400;600&family=Oswald:wght@400;500;600&family=Open+Sans:ital,wght@0,400;0,600;1,400&family=PT+Serif:ital,wght@0,400;0,700;1,400&family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Roboto:ital,wght@0,400;0,500;1,400&family=Rye&family=Special+Elite&family=Vollkorn:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Audiowide&family=Comfortaa:wght@500;700&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,700;1,9..144,500&family=Pirata+One&family=Quicksand:wght@500;600;700&family=Space+Grotesk:wght@400;500;700&family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Crimson+Text:ital,wght@0,400;0,600;1,400&family=Fira+Code:wght@400;500&family=IM+Fell+English:ital@0;1&family=Inter:wght@400;500;600&family=Marcellus&family=Lato:ital,wght@0,400;0,700;1,400&family=Lora:ital,wght@0,400;0,600;1,400&family=Merriweather:ital,wght@0,300;0,400;0,700;1,300&family=Montserrat:wght@400;500;600&family=Nunito:wght@400;600&family=Oswald:wght@400;500;600&family=Open+Sans:ital,wght@0,400;0,600;1,400&family=PT+Serif:ital,wght@0,400;0,700;1,400&family=Playfair+Display:ital,wght@0,400;0,600;1,400&family=Roboto:ital,wght@0,400;0,500;1,400&family=Rye&family=Special+Elite&family=Vollkorn:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
   
   <!-- Fonte para Dislexia -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/open-dyslexic@1.0.3/open-dyslexic.css">
@@ -2013,6 +2013,36 @@
               <span class="tema-previa tp-noir"><span class="tp-titulo">Dia 1 de 365</span><span class="tp-linha" style="width:72%"></span><span class="tp-selo">Arquivo</span></span>
               <span class="tema-opcao-nome">Noir</span>
               <span class="tema-opcao-desc">Preto, branco e vermelho de cartaz antigo</span>
+            </button>
+            <button type="button" class="tema-opcao" data-tema-opcao="cordel" aria-pressed="false">
+              <span class="tema-previa tp-cordel"><span class="tp-titulo">Dia 1 de 365</span><span class="tp-linha" style="width:72%"></span><span class="tp-selo">Xilogravura</span></span>
+              <span class="tema-opcao-nome">Cordel</span>
+              <span class="tema-opcao-desc">Folheto amarelado e tinta de xilogravura</span>
+            </button>
+            <button type="button" class="tema-opcao" data-tema-opcao="ficcao" aria-pressed="false">
+              <span class="tema-previa tp-ficcao"><span class="tp-titulo">Dia 1 de 365</span><span class="tp-linha" style="width:72%"></span><span class="tp-selo">Insígnia</span></span>
+              <span class="tema-opcao-nome">Ficção científica antiga</span>
+              <span class="tema-opcao-desc">Pulp anos 50: turquesa, laranja e órbitas</span>
+            </button>
+            <button type="button" class="tema-opcao" data-tema-opcao="vitral" aria-pressed="false">
+              <span class="tema-previa tp-vitral"><span class="tp-titulo">Dia 1 de 365</span><span class="tp-linha" style="width:72%"></span><span class="tp-selo">Escudo</span></span>
+              <span class="tema-opcao-nome">Vitral</span>
+              <span class="tema-opcao-desc">Vinho, violeta e dourado de catedral</span>
+            </button>
+            <button type="button" class="tema-opcao" data-tema-opcao="cafe" aria-pressed="false">
+              <span class="tema-previa tp-cafe"><span class="tp-titulo">Dia 1 de 365</span><span class="tp-linha" style="width:72%"></span><span class="tp-selo">Comanda</span></span>
+              <span class="tema-opcao-nome">Café</span>
+              <span class="tema-opcao-desc">Cafeteria-livraria: café, creme e caramelo</span>
+            </button>
+            <button type="button" class="tema-opcao" data-tema-opcao="outono" aria-pressed="false">
+              <span class="tema-previa tp-outono"><span class="tp-titulo">Dia 1 de 365</span><span class="tp-linha" style="width:72%"></span><span class="tp-selo">Folha</span></span>
+              <span class="tema-opcao-nome">Outono</span>
+              <span class="tema-opcao-desc">Ferrugem, mostarda e oliva</span>
+            </button>
+            <button type="button" class="tema-opcao" data-tema-opcao="aurora" aria-pressed="false">
+              <span class="tema-previa tp-aurora"><span class="tp-titulo">Dia 1 de 365</span><span class="tp-linha" style="width:72%"></span><span class="tp-selo">☼ Amanhecer</span></span>
+              <span class="tema-opcao-nome">Aurora</span>
+              <span class="tema-opcao-desc">Amanhecer rosa e laranja, cantos redondos</span>
             </button>
           </div>
           <small class="text-muted d-block mt-2" id="temas-status" aria-live="polite"></small>
