@@ -424,3 +424,429 @@ html[data-tema="papel"] .retro-cartao [class*="retro-"] { border-color: rgba(33,
 html[data-tema="biblioteca"] #cartao-citacao { font-family: 'Cormorant Garamond', Georgia, serif !important; border-radius: 6px; box-shadow: inset 0 0 0 3px rgba(0,0,0,0.25), inset 0 0 0 4px rgba(201,162,39,0.55); }
 html[data-tema="papel"] #cartao-citacao { font-family: 'Courier Prime', 'Courier New', monospace !important; border-radius: 3px; border: 2px solid #211C15; }
 html[data-tema="meia-noite"] #cartao-citacao { font-family: 'Nunito', system-ui, sans-serif !important; border-radius: 24px; }
+
+/* ============================================================
+   Correção 02/01/2027 (Eder): selo de status SOBRE A CAPA.
+   O carimbo vermelho sumia em capa marrom/vermelha/escura
+   porque o fundo era transparente. Sobre capa, todo tema usa
+   fundo sólido próprio + contorno + sombra: legível sobre
+   capa clara, escura, vermelha ou marrom, mantendo a cara
+   de cada tema (carimbo continua carimbo, só que carimbado
+   num papelzinho).
+   ============================================================ */
+.livro-status-sobre-capa .badge {
+  border: 1.5px solid rgba(255,255,255,0.9);
+  box-shadow: 0 2px 8px rgba(0,0,0,0.45);
+}
+html[data-tema="papel"] .livro-status-sobre-capa .badge {
+  background-color: rgba(255,253,244,0.97) !important;
+  color: #8F2F1F !important;
+  border: 2px solid #8F2F1F;
+  box-shadow: inset 0 0 0 1.5px rgba(255,253,244,0.97), inset 0 0 0 3px rgba(166,61,42,0.55), 0 2px 8px rgba(0,0,0,0.4);
+}
+html[data-tema="biblioteca"] .livro-status-sobre-capa .badge {
+  background-color: #2E1F14 !important;
+  border: 1.5px solid #C9A227;
+  box-shadow: inset 0 0 0 2px #2E1F14, inset 0 0 0 3px rgba(201,162,39,0.6), 0 2px 8px rgba(0,0,0,0.5);
+}
+html[data-tema="meia-noite"] .livro-status-sobre-capa .badge {
+  background-color: #16213F !important;
+  border: 1.5px solid #FFD479;
+  box-shadow: 0 0 10px rgba(255,212,121,0.35), 0 2px 8px rgba(0,0,0,0.5);
+}
+
+/* ============================================================
+   Mais quatro temas (pedido do Eder, 02/01/2027):
+   - mar:    Mar e sal — petróleo/areia, IM Fell English,
+             selo de cera, ondas sutis.
+   - sertao: Sertão — ocre/terra, Rye, borda de costura,
+             marca de ferrete.
+   - jardim: Jardim — verde-folha/creme, Marcellus, cantos
+             orgânicos, etiqueta de herbário.
+   - noir:   Noir — preto/branco/vermelho contido, Oswald,
+             sombra dura, etiqueta de arquivo.
+   ============================================================ */
+
+/* ---------- Variáveis ---------- */
+html[data-tema="mar"] body {
+  --primary: #D9B36A; --primary-hover: #EBC987; --primary-light: #173F47;
+  --secondary: #7FA8A0; --accent: #E08A63;
+  --bg-primary: #0E2E35; --bg-secondary: #123840; --bg-card: #17424B;
+  --text-primary: #F2E8D5; --text-secondary: #BFD3CC; --border-color: #2C5A63;
+  --shadow: 0 2px 8px rgba(0,0,0,0.4); --shadow-md: 0 8px 20px rgba(0,0,0,0.45);
+  --shadow-lg: 0 16px 34px rgba(0,0,0,0.5);
+  --navbar-bg: #0C272E; --sidebar-bg: #0C272E;
+  --card-hover-shadow: 0 12px 28px rgba(90,170,175,0.28);
+  --font-family: 'Lora', Georgia, serif;
+  --font-display: 'IM Fell English', 'Playfair Display', Georgia, serif;
+  --radius: 10px; --radius-sm: 8px;
+  --tema-badge-bg: #8E3B2F; --tema-badge-cor: #F7E9D2; --tema-badge-borda: #E8C9A0;
+}
+html[data-tema="sertao"] body {
+  --primary: #9A4A1F; --primary-hover: #7A3814; --primary-light: #F0DDB4;
+  --secondary: #8A6B3A; --accent: #B85C28;
+  --bg-primary: #F6E7C6; --bg-secondary: #F0DDB4; --bg-card: #FCF2DA;
+  --text-primary: #3B2413; --text-secondary: #6E5133; --border-color: #C8A96F;
+  --shadow: 2px 3px 0 rgba(90,55,20,0.18); --shadow-md: 3px 4px 0 rgba(90,55,20,0.2);
+  --shadow-lg: 5px 6px 0 rgba(90,55,20,0.22);
+  --navbar-bg: #F6E7C6; --sidebar-bg: #F6E7C6;
+  --card-hover-shadow: 4px 5px 0 rgba(90,55,20,0.25);
+  --font-family: 'Vollkorn', Georgia, serif;
+  --font-display: 'Rye', 'Playfair Display', Georgia, serif;
+  --radius: 3px; --radius-sm: 3px;
+  --tema-badge-bg: #F8EBCB; --tema-badge-cor: #7A3410; --tema-badge-borda: #9A4A1F;
+}
+html[data-tema="jardim"] body {
+  --primary: #4E7A3A; --primary-hover: #3C612C; --primary-light: #E2EFD4;
+  --secondary: #7FA35F; --accent: #B56B8C;
+  --bg-primary: #F2F6E7; --bg-secondary: #E8F0D8; --bg-card: #FCFEF6;
+  --text-primary: #24351F; --text-secondary: #55684C; --border-color: #C3D4AC;
+  --shadow: 0 2px 8px rgba(60,90,40,0.14); --shadow-md: 0 8px 20px rgba(60,90,40,0.18);
+  --shadow-lg: 0 16px 34px rgba(60,90,40,0.22);
+  --navbar-bg: #F2F6E7; --sidebar-bg: #F2F6E7;
+  --card-hover-shadow: 0 12px 28px rgba(110,160,80,0.28);
+  --font-family: 'Nunito', 'Inter', system-ui, sans-serif;
+  --font-display: 'Marcellus', 'Cormorant Garamond', Georgia, serif;
+  --radius: 18px; --radius-sm: 12px;
+  --tema-badge-bg: #E4EFD8; --tema-badge-cor: #33512A; --tema-badge-borda: #7FA35F;
+}
+html[data-tema="noir"] body {
+  --primary: #E8E3D8; --primary-hover: #FFFFFF; --primary-light: #2A2A2A;
+  --secondary: #9A958C; --accent: #C24545;
+  --bg-primary: #101010; --bg-secondary: #171717; --bg-card: #1E1E1E;
+  --text-primary: #F2F0EA; --text-secondary: #B5B0A6; --border-color: #3A3A3A;
+  --shadow: 3px 3px 0 rgba(0,0,0,0.6); --shadow-md: 5px 5px 0 rgba(0,0,0,0.65);
+  --shadow-lg: 8px 8px 0 rgba(0,0,0,0.7);
+  --navbar-bg: #101010; --sidebar-bg: #101010;
+  --card-hover-shadow: 6px 6px 0 rgba(194,69,69,0.35);
+  --font-family: 'Inter', system-ui, sans-serif;
+  --font-display: 'Oswald', 'Montserrat', system-ui, sans-serif;
+  --radius: 0px; --radius-sm: 0px;
+  --tema-badge-bg: #F2F0EA; --tema-badge-cor: #141414; --tema-badge-borda: #C24545;
+}
+
+/* ---------- Fundos com textura ---------- */
+html[data-tema="mar"] body {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='28' viewBox='0 0 120 28'%3E%3Cpath d='M0 14 Q15 4 30 14 T60 14 T90 14 T120 14' fill='none' stroke='%237FA8A0' stroke-opacity='0.14' stroke-width='2'/%3E%3C/svg%3E"),
+    radial-gradient(120% 55% at 50% -10%, rgba(217,179,106,0.22), transparent 60%),
+    linear-gradient(165deg, #14404A, #0E2E35 72%);
+  background-color: #0E2E35; background-attachment: fixed;
+}
+html[data-tema="sertao"] body {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0.45 0 0 0 0 0.28 0 0 0 0 0.10 0 0 0 0.06 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E"),
+    radial-gradient(120% 50% at 50% -10%, rgba(240,190,110,0.5), transparent 60%),
+    linear-gradient(180deg, #F8EBCB, #EFD9AC);
+  background-color: #F6E7C6;
+}
+html[data-tema="jardim"] body {
+  background:
+    radial-gradient(90px 46px at 8% 12%, rgba(127,163,95,0.20), transparent 70%),
+    radial-gradient(120px 60px at 92% 30%, rgba(181,107,140,0.12), transparent 70%),
+    radial-gradient(100px 52px at 85% 85%, rgba(127,163,95,0.16), transparent 70%),
+    linear-gradient(180deg, #F6F9EC, #EDF3DC);
+  background-color: #F2F6E7; background-attachment: fixed;
+}
+html[data-tema="noir"] body {
+  background:
+    repeating-linear-gradient(115deg, transparent 0 46px, rgba(255,255,255,0.025) 46px 48px),
+    radial-gradient(110% 50% at 85% -10%, rgba(194,69,69,0.20), transparent 55%),
+    linear-gradient(170deg, #1B1B1B, #101010 70%);
+  background-color: #101010; background-attachment: fixed;
+}
+
+/* ---------- Formas ---------- */
+html[data-tema="mar"] .card, html[data-tema="sertao"] .card,
+html[data-tema="jardim"] .card, html[data-tema="noir"] .card {
+  background-color: var(--bg-card); color: var(--text-primary);
+  border: 1px solid var(--border-color);
+}
+html[data-tema="mar"] .card { border-radius: 10px !important; box-shadow: var(--shadow-md) !important; }
+html[data-tema="sertao"] .card {
+  border-radius: 3px !important; border: 1.5px solid #9A4A1F;
+  box-shadow: inset 0 0 0 3px var(--bg-card), inset 0 0 0 4.5px rgba(154,74,31,0.45), var(--shadow) !important;
+}
+html[data-tema="jardim"] .card { border-radius: 18px 6px 18px 6px !important; box-shadow: var(--shadow-md) !important; }
+html[data-tema="noir"] .card { border-radius: 0 !important; border: 1.5px solid #E8E3D8; box-shadow: 5px 5px 0 rgba(0,0,0,0.65) !important; }
+html[data-tema="sertao"] .card-header { border-bottom: 2px dashed rgba(154,74,31,0.55); }
+html[data-tema="noir"] .card-header { border-bottom: 2px solid #C24545; text-transform: uppercase; letter-spacing: 0.06em; }
+html[data-tema="mar"] .card-header { border-bottom: 1px solid rgba(217,179,106,0.5); }
+html[data-tema="jardim"] .card-header { border-bottom: 1px solid var(--border-color); }
+
+html[data-tema="mar"] .btn { border-radius: 999px; }
+html[data-tema="sertao"] .btn { border-radius: 3px; font-weight: 700; }
+html[data-tema="jardim"] .btn { border-radius: 999px 8px 999px 8px; font-weight: 700; }
+html[data-tema="noir"] .btn { border-radius: 0; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700; }
+html[data-tema="mar"] .btn-primary, html[data-tema="sertao"] .btn-primary,
+html[data-tema="jardim"] .btn-primary, html[data-tema="noir"] .btn-primary {
+  background-color: var(--primary); border-color: var(--primary);
+}
+html[data-tema="mar"] .btn-primary { color: #0E2E35; font-weight: 700; }
+html[data-tema="sertao"] .btn-primary { color: #FCF2DA; box-shadow: 2px 3px 0 rgba(90,55,20,0.35); }
+html[data-tema="jardim"] .btn-primary { color: #FFFFFF; }
+html[data-tema="noir"] .btn-primary { color: #101010; box-shadow: 3px 3px 0 rgba(194,69,69,0.7); }
+html[data-tema="mar"] .btn-primary:hover, html[data-tema="sertao"] .btn-primary:hover,
+html[data-tema="jardim"] .btn-primary:hover, html[data-tema="noir"] .btn-primary:hover {
+  background-color: var(--primary-hover); border-color: var(--primary-hover);
+}
+html[data-tema="mar"] .btn-outline-primary, html[data-tema="sertao"] .btn-outline-primary,
+html[data-tema="jardim"] .btn-outline-primary, html[data-tema="noir"] .btn-outline-primary {
+  color: var(--primary); border-color: var(--primary);
+}
+html[data-tema="mar"] .btn-outline-primary:hover { color: #0E2E35; background-color: var(--primary); }
+html[data-tema="sertao"] .btn-outline-primary:hover,
+html[data-tema="jardim"] .btn-outline-primary:hover { color: #FFFFFF; background-color: var(--primary); }
+html[data-tema="noir"] .btn-outline-primary:hover { color: #101010; background-color: var(--primary); }
+
+html[data-tema="mar"] .form-control, html[data-tema="mar"] .form-select,
+html[data-tema="sertao"] .form-control, html[data-tema="sertao"] .form-select,
+html[data-tema="jardim"] .form-control, html[data-tema="jardim"] .form-select,
+html[data-tema="noir"] .form-control, html[data-tema="noir"] .form-select {
+  background-color: var(--bg-primary); color: var(--text-primary); border-color: var(--border-color);
+}
+html[data-tema="mar"] .form-control, html[data-tema="mar"] .form-select { border-radius: 10px; }
+html[data-tema="sertao"] .form-control, html[data-tema="sertao"] .form-select { border-radius: 3px; border: 1.5px solid #9A4A1F; }
+html[data-tema="jardim"] .form-control, html[data-tema="jardim"] .form-select { border-radius: 14px 5px 14px 5px; }
+html[data-tema="noir"] .form-control, html[data-tema="noir"] .form-select { border-radius: 0; border: 1.5px solid #E8E3D8; }
+
+html[data-tema="mar"] .modal-content { border-radius: 14px; }
+html[data-tema="sertao"] .modal-content { border-radius: 4px; border: 2px solid #9A4A1F; box-shadow: inset 0 0 0 3px var(--bg-card), inset 0 0 0 4.5px rgba(154,74,31,0.4), var(--shadow-lg); }
+html[data-tema="jardim"] .modal-content { border-radius: 22px 8px 22px 8px; }
+html[data-tema="noir"] .modal-content { border-radius: 0; border: 2px solid #E8E3D8; box-shadow: 8px 8px 0 rgba(0,0,0,0.7); }
+html[data-tema="mar"] .modal-content, html[data-tema="sertao"] .modal-content,
+html[data-tema="jardim"] .modal-content, html[data-tema="noir"] .modal-content {
+  background-color: var(--bg-card); color: var(--text-primary);
+}
+html[data-tema="sertao"] a:not(.btn):not(.nav-link) { color: #9A4A1F; }
+html[data-tema="jardim"] a:not(.btn):not(.nav-link) { color: #3C612C; }
+html[data-tema="noir"] a:not(.btn):not(.nav-link) { color: #E88A8A; }
+html[data-tema="mar"] .progress { border-radius: 999px; }
+html[data-tema="sertao"] .progress { border-radius: 2px; border: 1px solid #9A4A1F; }
+html[data-tema="jardim"] .progress { border-radius: 999px; }
+html[data-tema="noir"] .progress { border-radius: 0; border: 1px solid #E8E3D8; }
+html[data-tema="noir"] .progress-bar { background-color: #C24545; }
+
+html[data-tema="mar"] .bottom-nav { background-color: rgba(12,39,46,0.95) !important; border-top: 1px solid rgba(217,179,106,0.5); }
+html[data-tema="sertao"] .bottom-nav { background-color: rgba(246,231,198,0.97) !important; border-top: 2px dashed rgba(154,74,31,0.6); }
+html[data-tema="jardim"] .bottom-nav { background-color: rgba(242,246,231,0.96) !important; border-top: 1px solid var(--border-color); }
+html[data-tema="noir"] .bottom-nav { background-color: rgba(16,16,16,0.96) !important; border-top: 2px solid #C24545; }
+html[data-tema="sertao"] .bottom-nav .nav-item.active { color: #9A4A1F; }
+html[data-tema="jardim"] .bottom-nav .nav-item.active { color: #3C612C; }
+html[data-tema="noir"] .bottom-nav .nav-item.active { color: #E88A8A; }
+
+html[data-tema="mar"] .page h1, html[data-tema="sertao"] .page h1,
+html[data-tema="jardim"] .page h1, html[data-tema="noir"] .page h1 { color: var(--primary); }
+html[data-tema="sertao"] .page h1 { color: #7A3410; font-weight: 400; }
+html[data-tema="jardim"] .page h1 { color: #33512A; font-weight: 400; letter-spacing: 0.02em; }
+html[data-tema="noir"] h1, html[data-tema="noir"] h2, html[data-tema="noir"] .page h1 {
+  text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600;
+}
+html[data-tema="mar"] h1, html[data-tema="mar"] h2 { font-weight: 400; }
+
+/* ---------- Badges e selos dos temas novos ---------- */
+html[data-tema="mar"] .badge, html[data-tema="sertao"] .badge,
+html[data-tema="jardim"] .badge, html[data-tema="noir"] .badge {
+  background-color: var(--tema-badge-bg) !important;
+  color: var(--tema-badge-cor) !important;
+  border: 1px solid var(--tema-badge-borda);
+}
+html[data-tema="mar"] .badge {
+  border-radius: 999px 999px 999px 6px; border-width: 1.5px;
+  box-shadow: inset 0 0 0 2px rgba(142,59,47,0.9), inset 0 0 0 3px rgba(232,201,160,0.55), 0 2px 6px rgba(0,0,0,0.35);
+  letter-spacing: 0.05em; text-transform: uppercase; font-size: 0.68em; padding: 0.42em 0.75em;
+}
+html[data-tema="sertao"] .badge {
+  border-radius: 3px; border: 2px solid var(--tema-badge-borda);
+  box-shadow: inset 0 0 0 1.5px var(--tema-badge-bg), inset 0 0 0 3px rgba(154,74,31,0.45);
+  font-family: 'Rye', Georgia, serif; font-weight: 400;
+  letter-spacing: 0.05em; text-transform: uppercase; font-size: 0.68em; padding: 0.4em 0.7em;
+}
+html[data-tema="jardim"] .badge {
+  border-radius: 999px 4px 999px 4px; border-width: 1.5px;
+  letter-spacing: 0.04em; padding: 0.42em 0.8em;
+}
+html[data-tema="jardim"] .badge::before { content: "❧ "; }
+html[data-tema="noir"] .badge {
+  border-radius: 0; border: 1.5px solid #141414;
+  box-shadow: 2px 2px 0 rgba(194,69,69,0.8);
+  font-family: 'Oswald', sans-serif; letter-spacing: 0.08em;
+  text-transform: uppercase; font-size: 0.68em; padding: 0.4em 0.7em;
+  transform: rotate(-1deg);
+}
+
+/* Selo sobre a capa nos temas novos: fundo sólido garantido */
+html[data-tema="mar"] .livro-status-sobre-capa .badge {
+  background-color: #8E3B2F !important; border: 1.5px solid #F7E9D2;
+  box-shadow: inset 0 0 0 2px #8E3B2F, inset 0 0 0 3px rgba(232,201,160,0.6), 0 2px 8px rgba(0,0,0,0.5);
+}
+html[data-tema="sertao"] .livro-status-sobre-capa .badge {
+  background-color: #F8EBCB !important; border: 2px solid #7A3410;
+  box-shadow: inset 0 0 0 1.5px #F8EBCB, inset 0 0 0 3px rgba(154,74,31,0.5), 0 2px 8px rgba(0,0,0,0.45);
+}
+html[data-tema="jardim"] .livro-status-sobre-capa .badge {
+  background-color: #E4EFD8 !important; border: 1.5px solid #33512A;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+}
+html[data-tema="noir"] .livro-status-sobre-capa .badge {
+  background-color: #F2F0EA !important; border: 1.5px solid #141414;
+  box-shadow: 2px 2px 0 rgba(194,69,69,0.85), 0 2px 8px rgba(0,0,0,0.5);
+}
+
+/* Conquistas */
+html[data-tema="mar"] .conquista-badge, html[data-tema="sertao"] .conquista-badge,
+html[data-tema="jardim"] .conquista-badge, html[data-tema="noir"] .conquista-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 3.4rem; height: 3.4rem; font-size: 1.6rem;
+  background: var(--tema-badge-bg);
+  border: 1.5px solid var(--tema-badge-borda);
+  color: var(--tema-badge-cor);
+}
+html[data-tema="mar"] .conquista-badge {
+  border-radius: 50% 46% 52% 48% / 48% 52% 46% 54%; border-width: 2px;
+  box-shadow: inset 0 0 0 3px #8E3B2F, inset 0 0 0 4.5px rgba(232,201,160,0.6), 0 4px 10px rgba(0,0,0,0.45);
+}
+html[data-tema="sertao"] .conquista-badge {
+  border-radius: 4px; border-width: 2.5px;
+  box-shadow: inset 0 0 0 2px var(--tema-badge-bg), inset 0 0 0 4px rgba(154,74,31,0.5);
+  transform: rotate(-2deg);
+}
+html[data-tema="jardim"] .conquista-badge {
+  border-radius: 50% 6px 50% 6px;
+  background: radial-gradient(circle at 35% 30%, #F2F8E4, #DCEBC8 75%);
+  box-shadow: 0 4px 12px rgba(60,90,40,0.25);
+}
+html[data-tema="noir"] .conquista-badge {
+  border-radius: 0; border: 2px solid #141414;
+  box-shadow: 3px 3px 0 rgba(194,69,69,0.8);
+  transform: rotate(-2deg);
+}
+
+/* ---------- Prévias do seletor (8 temas) ---------- */
+.tema-opcao .tp-mar { color: #F2E8D5; }
+.tema-opcao .tp-sertao { color: #3B2413; }
+.tema-opcao .tp-jardim { color: #24351F; }
+.tema-opcao .tp-noir { color: #F2F0EA; }
+.tp-mar { background: linear-gradient(160deg, #17424B, #0E2E35); color: #F2E8D5; font-family: 'IM Fell English', Georgia, serif; }
+.tp-mar .tp-linha { background: #BFD3CC; }
+.tp-mar .tp-selo { background: #8E3B2F; color: #F7E9D2; border: 1px solid #E8C9A0; border-radius: 999px 999px 999px 4px; }
+.tp-sertao { background: linear-gradient(160deg, #F8EBCB, #EFD9AC); color: #3B2413; font-family: 'Rye', Georgia, serif; }
+.tp-sertao .tp-linha { background: #8A6B3A; border-radius: 0; }
+.tp-sertao .tp-selo { background: #F8EBCB; color: #7A3410; border: 2px solid #9A4A1F; border-radius: 2px; }
+.tp-jardim { background: linear-gradient(160deg, #F6F9EC, #E2EFD4); color: #24351F; font-family: 'Marcellus', Georgia, serif; }
+.tp-jardim .tp-linha { background: #7FA35F; }
+.tp-jardim .tp-selo { background: #E4EFD8; color: #33512A; border: 1px solid #7FA35F; border-radius: 999px 4px 999px 4px; }
+.tp-noir { background: linear-gradient(160deg, #262626, #101010); color: #F2F0EA; font-family: 'Oswald', sans-serif; text-transform: uppercase; }
+.tp-noir .tp-linha { background: #9A958C; border-radius: 0; }
+.tp-noir .tp-selo { background: #F2F0EA; color: #141414; border: 1px solid #141414; box-shadow: 2px 2px 0 rgba(194,69,69,0.8); border-radius: 0; transform: rotate(-1deg); }
+
+/* ---------- Cartazes exportados: temas novos ---------- */
+/* Card do dia */
+html[data-tema="mar"] .cd-cartao {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='28' viewBox='0 0 120 28'%3E%3Cpath d='M0 14 Q15 4 30 14 T60 14 T90 14 T120 14' fill='none' stroke='%237FA8A0' stroke-opacity='0.16' stroke-width='2'/%3E%3C/svg%3E"),
+    radial-gradient(120% 55% at 50% -10%, rgba(217,179,106,0.30) 0%, rgba(217,179,106,0) 60%),
+    linear-gradient(160deg, #17424B 0%, #0E2E35 78%);
+  color: #F2E8D5; font-family: 'Lora', Georgia, serif;
+}
+html[data-tema="mar"] .cd-dia { font-family: 'IM Fell English', Georgia, serif; font-weight: 400; }
+html[data-tema="mar"] .cd-data, html[data-tema="mar"] .cd-livro-autor,
+html[data-tema="mar"] .cd-citacao-fonte, html[data-tema="mar"] .cd-outros-livros { color: #CFE0D8; }
+html[data-tema="mar"] .cd-onde-li { color: #A9C6BC; }
+html[data-tema="mar"] .cd-bloco { border-radius: 12px; border: 1px solid rgba(217,179,106,0.55); background: rgba(242,232,213,0.07); }
+html[data-tema="mar"] .cd-foto { border-radius: 12px; border: 1px solid rgba(217,179,106,0.55); }
+html[data-tema="mar"] .cd-bloco-titulo, html[data-tema="mar"] .cd-progresso-pct { color: #EBC987; }
+html[data-tema="mar"] .cd-progresso-preenchimento { background: #D9B36A; }
+
+html[data-tema="sertao"] .cd-cartao {
+  background:
+    radial-gradient(120% 55% at 50% -10%, rgba(240,190,110,0.55) 0%, rgba(240,190,110,0) 60%),
+    linear-gradient(180deg, #F8EBCB, #EFD9AC);
+  color: #3B2413; font-family: 'Vollkorn', Georgia, serif;
+}
+html[data-tema="sertao"] .cd-dia { font-family: 'Rye', Georgia, serif; font-weight: 400; }
+html[data-tema="sertao"] .cd-data, html[data-tema="sertao"] .cd-livro-autor,
+html[data-tema="sertao"] .cd-citacao-fonte, html[data-tema="sertao"] .cd-outros-livros { color: #6E5133; }
+html[data-tema="sertao"] .cd-onde-li { color: #8A6B3A; }
+html[data-tema="sertao"] .cd-bloco { border-radius: 4px; border: 2px solid #9A4A1F; background: rgba(252,242,218,0.8); box-shadow: inset 0 0 0 3px rgba(252,242,218,0.8), inset 0 0 0 4.5px rgba(154,74,31,0.4); }
+html[data-tema="sertao"] .cd-foto { border-radius: 4px; border: 2px solid #9A4A1F; }
+html[data-tema="sertao"] .cd-bloco-titulo { color: #9A4A1F; font-family: 'Rye', Georgia, serif; font-weight: 400; }
+html[data-tema="sertao"] .cd-progresso-trilho { background: rgba(59,36,19,0.14); border: 1px solid #9A4A1F; border-radius: 2px; }
+html[data-tema="sertao"] .cd-progresso-preenchimento { background: #9A4A1F; border-radius: 0; }
+html[data-tema="sertao"] .cd-progresso-pct { color: #9A4A1F; }
+html[data-tema="sertao"] .cd-foto-vazia { border-color: rgba(59,36,19,0.45); color: #6E5133; background: rgba(252,242,218,0.6); }
+html[data-tema="sertao"] .cd-foto-vazia small { color: #8A6B3A; }
+html[data-tema="sertao"] .cd-capa { border-radius: 3px; }
+
+html[data-tema="jardim"] .cd-cartao {
+  background:
+    radial-gradient(160px 80px at 10% 8%, rgba(127,163,95,0.28), transparent 70%),
+    radial-gradient(200px 100px at 92% 30%, rgba(181,107,140,0.16), transparent 70%),
+    linear-gradient(180deg, #F6F9EC, #E8F0D8);
+  color: #24351F; font-family: 'Nunito', system-ui, sans-serif;
+}
+html[data-tema="jardim"] .cd-dia { font-family: 'Marcellus', Georgia, serif; font-weight: 400; }
+html[data-tema="jardim"] .cd-data, html[data-tema="jardim"] .cd-livro-autor,
+html[data-tema="jardim"] .cd-citacao-fonte, html[data-tema="jardim"] .cd-outros-livros { color: #55684C; }
+html[data-tema="jardim"] .cd-onde-li { color: #71855F; }
+html[data-tema="jardim"] .cd-bloco { border-radius: 20px 7px 20px 7px; border: 1px solid #C3D4AC; background: rgba(252,254,246,0.85); }
+html[data-tema="jardim"] .cd-foto { border-radius: 22px 8px 22px 8px; border: 1px solid #C3D4AC; }
+html[data-tema="jardim"] .cd-bloco-titulo { color: #4E7A3A; }
+html[data-tema="jardim"] .cd-progresso-trilho { background: rgba(36,53,31,0.12); }
+html[data-tema="jardim"] .cd-progresso-preenchimento { background: #4E7A3A; }
+html[data-tema="jardim"] .cd-progresso-pct { color: #3C612C; }
+html[data-tema="jardim"] .cd-foto-vazia { border-color: rgba(36,53,31,0.4); color: #55684C; background: rgba(252,254,246,0.6); }
+html[data-tema="jardim"] .cd-foto-vazia small { color: #71855F; }
+
+html[data-tema="noir"] .cd-cartao {
+  background:
+    repeating-linear-gradient(115deg, transparent 0 46px, rgba(255,255,255,0.03) 46px 48px),
+    radial-gradient(110% 50% at 85% -10%, rgba(194,69,69,0.30) 0%, rgba(194,69,69,0) 55%),
+    linear-gradient(165deg, #262626 0%, #101010 78%);
+  color: #F2F0EA; font-family: 'Inter', system-ui, sans-serif;
+}
+html[data-tema="noir"] .cd-dia { font-family: 'Oswald', sans-serif; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+html[data-tema="noir"] .cd-data, html[data-tema="noir"] .cd-livro-autor,
+html[data-tema="noir"] .cd-citacao-fonte, html[data-tema="noir"] .cd-outros-livros { color: #C9C4B8; }
+html[data-tema="noir"] .cd-onde-li { color: #9A958C; }
+html[data-tema="noir"] .cd-bloco { border-radius: 0; border: 2px solid #E8E3D8; background: rgba(30,30,30,0.85); box-shadow: 5px 5px 0 rgba(0,0,0,0.65); }
+html[data-tema="noir"] .cd-foto { border-radius: 0; border: 2px solid #E8E3D8; box-shadow: 6px 6px 0 rgba(194,69,69,0.55); }
+html[data-tema="noir"] .cd-bloco-titulo { color: #E88A8A; font-family: 'Oswald', sans-serif; letter-spacing: 0.08em; }
+html[data-tema="noir"] .cd-progresso-trilho { background: rgba(242,240,234,0.16); border: 1px solid #E8E3D8; border-radius: 0; }
+html[data-tema="noir"] .cd-progresso-preenchimento { background: #C24545; border-radius: 0; }
+html[data-tema="noir"] .cd-progresso-pct { color: #E88A8A; }
+html[data-tema="noir"] .cd-capa { border-radius: 0; }
+
+/* Retrospectiva (cartaz) */
+html[data-tema="mar"] .retro-cartao {
+  background: radial-gradient(120% 60% at 50% -10%, rgba(217,179,106,0.30), transparent 60%),
+    linear-gradient(160deg, #17424B, #0E2E35 78%);
+  color: #F2E8D5; font-family: 'Lora', Georgia, serif;
+}
+html[data-tema="sertao"] .retro-cartao {
+  background: radial-gradient(120% 60% at 50% -10%, rgba(240,190,110,0.55), transparent 60%),
+    linear-gradient(180deg, #F8EBCB, #EFD9AC);
+  color: #3B2413; font-family: 'Vollkorn', Georgia, serif;
+}
+html[data-tema="jardim"] .retro-cartao {
+  background: radial-gradient(160px 80px at 10% 8%, rgba(127,163,95,0.28), transparent 70%),
+    linear-gradient(180deg, #F6F9EC, #E8F0D8);
+  color: #24351F; font-family: 'Nunito', system-ui, sans-serif;
+}
+html[data-tema="noir"] .retro-cartao {
+  background: radial-gradient(110% 55% at 85% -10%, rgba(194,69,69,0.30), transparent 55%),
+    linear-gradient(165deg, #262626, #101010 78%);
+  color: #F2F0EA; font-family: 'Inter', system-ui, sans-serif;
+}
+html[data-tema="mar"] .retro-titulo, html[data-tema="mar"] .retro-ano { color: #FBF3DC; }
+html[data-tema="sertao"] .retro-titulo, html[data-tema="sertao"] .retro-ano { color: #3B2413; }
+html[data-tema="jardim"] .retro-titulo, html[data-tema="jardim"] .retro-ano { color: #24351F; }
+html[data-tema="noir"] .retro-titulo, html[data-tema="noir"] .retro-ano { color: #FFFFFF; }
+html[data-tema="sertao"] .retro-cartao [class*="retro-"],
+html[data-tema="jardim"] .retro-cartao [class*="retro-"] { border-color: rgba(59,36,19,0.3); }
+
+/* Citação compartilhável */
+html[data-tema="mar"] #cartao-citacao { font-family: 'IM Fell English', Georgia, serif !important; border-radius: 12px; border: 1px solid rgba(217,179,106,0.6); }
+html[data-tema="sertao"] #cartao-citacao { font-family: 'Vollkorn', Georgia, serif !important; border-radius: 4px; border: 2px solid #9A4A1F; }
+html[data-tema="jardim"] #cartao-citacao { font-family: 'Marcellus', Georgia, serif !important; border-radius: 22px 8px 22px 8px; border: 1px solid #C3D4AC; }
+html[data-tema="noir"] #cartao-citacao { font-family: 'Oswald', sans-serif !important; border-radius: 0; border: 2px solid #E8E3D8; box-shadow: 6px 6px 0 rgba(194,69,69,0.55); }

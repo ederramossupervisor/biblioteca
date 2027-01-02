@@ -9,14 +9,22 @@ const Temas = (() => {
     { id: 'atual', nome: 'Atual', escuro: null, corBarra: '#46543F' },
     { id: 'biblioteca', nome: 'Biblioteca antiga', escuro: true, corBarra: '#241811' },
     { id: 'papel', nome: 'Papel e tinta', escuro: false, corBarra: '#F4ECD9' },
-    { id: 'meia-noite', nome: 'Meia-noite', escuro: true, corBarra: '#0B1226' }
+    { id: 'meia-noite', nome: 'Meia-noite', escuro: true, corBarra: '#0B1226' },
+    { id: 'mar', nome: 'Mar e sal', escuro: true, corBarra: '#0E2E35' },
+    { id: 'sertao', nome: 'Sertão', escuro: false, corBarra: '#F6E7C6' },
+    { id: 'jardim', nome: 'Jardim', escuro: false, corBarra: '#F2F6E7' },
+    { id: 'noir', nome: 'Noir', escuro: true, corBarra: '#101010' }
   ];
   // Paleta dos cartazes desenhados em canvas (vídeo da retrospectiva).
   const POSTER = {
     atual: { fundoTopo: '#46543F', fundoBase: '#2B2721', texto: '#FFFEFB', textoSuave: '#E7EBE3', textoFraco: '#C9D2C2', dourado: '#E3B341', cartao: 'rgba(255,254,251,0.09)', borda: 'rgba(255,254,251,0.16)', fonteTitulo: "Georgia, serif", fonteTexto: "system-ui, sans-serif" },
     biblioteca: { fundoTopo: '#4A3319', fundoBase: '#241811', texto: '#FBF3DC', textoSuave: '#F1E4C8', textoFraco: '#D8C39A', dourado: '#E7C766', cartao: 'rgba(255,240,205,0.07)', borda: 'rgba(201,162,39,0.5)', fonteTitulo: "'Cormorant Garamond', Georgia, serif", fonteTexto: "'Lora', Georgia, serif" },
     papel: { fundoTopo: '#F9F1DE', fundoBase: '#F1E6CC', texto: '#211C15', textoSuave: '#3A332A', textoFraco: '#5F5546', dourado: '#A63D2A', cartao: 'rgba(255,253,244,0.75)', borda: 'rgba(33,28,21,0.55)', fonteTitulo: "'Special Elite', 'Courier Prime', monospace", fonteTexto: "system-ui, sans-serif" },
-    'meia-noite': { fundoTopo: '#16213F', fundoBase: '#0B1226', texto: '#FFFFFF', textoSuave: '#EAF0FF', textoFraco: '#B9C8E8', dourado: '#FFD479', cartao: 'rgba(27,42,74,0.55)', borda: 'rgba(143,183,255,0.35)', fonteTitulo: "'Montserrat', system-ui, sans-serif", fonteTexto: "'Nunito', system-ui, sans-serif" }
+    'meia-noite': { fundoTopo: '#16213F', fundoBase: '#0B1226', texto: '#FFFFFF', textoSuave: '#EAF0FF', textoFraco: '#B9C8E8', dourado: '#FFD479', cartao: 'rgba(27,42,74,0.55)', borda: 'rgba(143,183,255,0.35)', fonteTitulo: "'Montserrat', system-ui, sans-serif", fonteTexto: "'Nunito', system-ui, sans-serif" },
+    mar: { fundoTopo: '#17424B', fundoBase: '#0E2E35', texto: '#FBF3DC', textoSuave: '#F2E8D5', textoFraco: '#CFE0D8', dourado: '#EBC987', cartao: 'rgba(242,232,213,0.07)', borda: 'rgba(217,179,106,0.55)', fonteTitulo: "'IM Fell English', Georgia, serif", fonteTexto: "'Lora', Georgia, serif" },
+    sertao: { fundoTopo: '#F8EBCB', fundoBase: '#EFD9AC', texto: '#3B2413', textoSuave: '#4A2E18', textoFraco: '#6E5133', dourado: '#9A4A1F', cartao: 'rgba(252,242,218,0.8)', borda: 'rgba(154,74,31,0.6)', fonteTitulo: "'Rye', Georgia, serif", fonteTexto: "'Vollkorn', Georgia, serif" },
+    jardim: { fundoTopo: '#F6F9EC', fundoBase: '#E8F0D8', texto: '#24351F', textoSuave: '#33482B', textoFraco: '#55684C', dourado: '#4E7A3A', cartao: 'rgba(252,254,246,0.85)', borda: 'rgba(127,163,95,0.55)', fonteTitulo: "'Marcellus', Georgia, serif", fonteTexto: "'Nunito', system-ui, sans-serif" },
+    noir: { fundoTopo: '#262626', fundoBase: '#101010', texto: '#FFFFFF', textoSuave: '#F2F0EA', textoFraco: '#C9C4B8', dourado: '#E88A8A', cartao: 'rgba(30,30,30,0.85)', borda: 'rgba(232,227,216,0.7)', fonteTitulo: "'Oswald', system-ui, sans-serif", fonteTexto: "system-ui, sans-serif" }
   };
 
   function valido(id) { return LISTA.some((t) => t.id === id); }
